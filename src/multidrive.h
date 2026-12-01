@@ -32,7 +32,7 @@
 #define MD_MAX_DRIVE     9     /* highest drive number in the file     */
 
 /* Drive "*" in a line: all partitions of a container image (D1M, D2M, */
-/* D4M, RL), drive numbers are the partition numbers of its table.     */
+/* D4M, RL, DHD), drive numbers are the partition numbers of its table. */
 #ifdef CONFIG_MD_CONTAINERS
 #  ifndef CONFIG_MULTIDRIVE
 #    error CONFIG_MD_CONTAINERS needs CONFIG_MULTIDRIVE
@@ -40,6 +40,9 @@
 #  define MD_CONTAINER   0xfe  /* drive number of a "*" line           */
 #  define MD_MAX_PART    31    /* highest partition number of a container */
 #else
+#  ifdef CONFIG_MD_DHD
+#    error CONFIG_MD_DHD needs CONFIG_MD_CONTAINERS
+#  endif
 #  define MD_MAX_PART    MD_MAX_DRIVE
 #endif
 
@@ -99,7 +102,12 @@ extern uint16_t    md_slot_imgroot; /* bit mask: the root of the slot is an imag
 /* handle of the owner slot (the one of the first partition), the    */
 /* partition is a part of it. In 256 byte blocks.                    */
 extern uint8_t     md_slot_owner[CONFIG_MAX_PARTITIONS]; /* MD_NO_SLOT: none */
-extern uint16_t    md_slot_base[MD_MAX_SLOTS];  /* start of the partition  */
+#ifdef CONFIG_MD_DHD
+typedef uint32_t md_base_t;     /* DHD: partitions beyond 16 MB */
+#else
+typedef uint16_t md_base_t;
+#endif
+extern md_base_t   md_slot_base[MD_MAX_SLOTS];  /* start of the partition  */
 extern uint16_t    md_slot_size[MD_MAX_SLOTS];  /* size of the partition   */
 #endif
 extern uint8_t     md_slots;        /* number of slots in use (partition 0..) */

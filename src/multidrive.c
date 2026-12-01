@@ -93,7 +93,7 @@ uint16_t    md_slot_imgroot;
 #ifdef CONFIG_MD_CONTAINERS
 uint8_t     md_slot_owner[CONFIG_MAX_PARTITIONS] =
               { [0 ... CONFIG_MAX_PARTITIONS - 1] = MD_NO_SLOT };
-uint16_t    md_slot_base[MD_MAX_SLOTS];
+md_base_t   md_slot_base[MD_MAX_SLOTS];
 uint16_t    md_slot_size[MD_MAX_SLOTS];
 #endif
 uint8_t     md_slots;
@@ -441,7 +441,7 @@ static uint8_t mount_slot(uint8_t *path, uint8_t slot, uint8_t start) {
 
 #ifdef CONFIG_MD_CONTAINERS
 /* ------------------------------------------------------------------------- */
-/*  Container images: D1M, D2M, D4M (CMD FD), RL (CMD RAMLink)               */
+/*  Container images: D1M, D2M, D4M (CMD FD), RL (CMD RAMLink), DHD (CMD HD) */
 /* ------------------------------------------------------------------------- */
 
 /* A container holds the partitions of a CMD drive and a partition table   */
@@ -456,21 +456,41 @@ static uint8_t mount_slot(uint8_t *path, uint8_t slot, uint8_t start) {
 #define CT_NATIVE        1     /* 2: 1541, 3: 1571, 4: 1581 */
 #define CT_MAX_BLOCKS    32    /* table blocks searched at most */
 
+#ifdef CONFIG_MD_DHD
+/* CMD HD: the system area starts on a 64 KB boundary (0x30000 as far as */
+/* known), its parameter block at 0x500 has this at 0xf0 and at 0xe6/e7  */
+/* the offset of the partition table from the system area, in 256 byte   */
+/* blocks, high byte first.                                              */
+static const PROGMEM uint8_t dhd_sig[] = {
+  'C', 'M', 'D', ' ', 'H', 'D', ' ', ' ',
+  0x8d, 0x03, 0x88, 0x8e, 0x02, 0x88, 0xea, 0x60
+};
+#define DHD_OFS_TABLE    0x5e6
+#define DHD_OFS_SIG      0x5f0
+#endif
+
 /**
  * container_table - find the partition table of a container file
+ * @fil  : the open file
  * @name : name of the file
- * @fsize: size of the file
  * @unit : receives the unit of the table entries in 256 byte blocks
+ * @data : 256 byte work area
  *
  * The FD images have their system partition behind 800 KB per density
  * step, the table 2 KB into it, with 512 byte units. A RAMLink image has
- * it 2 KB before its end, with 256 byte units. Returns the offset of the
- * table in 256 byte blocks, 0 if the name has no container extension or
- * the file cannot hold the table.
+ * it 2 KB before its end, with 256 byte units. A CMD HD image (DHD) has
+ * a system area found by its signature, 512 byte units. Returns the
+ * offset of the table in 256 byte blocks, 0 if the name has no container
+ * extension or the file cannot hold the table.
  */
-static uint16_t container_table(uint8_t *name, uint32_t fsize, uint8_t *unit) {
+static uint16_t container_table(FIL *fil, uint8_t *name, uint8_t *unit,
+                                uint8_t *data) {
   uint8_t  *ext = ustrrchr(name, '.');
-  uint32_t table;
+  uint32_t table, fsize = fil->fsize;
+
+#ifndef CONFIG_MD_DHD
+  (void)data;
+#endif
 
   if (ext == NULL)
     return 0;
@@ -483,6 +503,23 @@ static uint16_t container_table(uint8_t *name, uint32_t fsize, uint8_t *unit) {
              fsize >= 0x4000 && !(fsize & 0xff)) {
     *unit = 1;
     table = fsize - 0x800;
+#ifdef CONFIG_MD_DHD
+  } else if (toupper(ext[1]) == 'D' && toupper(ext[2]) == 'H' &&
+             toupper(ext[3]) == 'D' && ext[4] == 0) {
+    /* search the system area in the first 16 MB */
+    UINT n;
+
+    for (table = 0; ; table += 0x10000) {
+      if (table >= 0x1000000UL || table + DHD_OFS_SIG + 16 > fsize ||
+          f_lseek(fil, table + DHD_OFS_TABLE) != FR_OK ||
+          f_read(fil, data, DHD_OFS_SIG + 16 - DHD_OFS_TABLE, &n) != FR_OK ||
+          n != DHD_OFS_SIG + 16 - DHD_OFS_TABLE)
+        return 0;
+      if (!memcmp_P(data + DHD_OFS_SIG - DHD_OFS_TABLE, dhd_sig, sizeof(dhd_sig)))
+        break;
+    }
+    table += ((uint32_t)data[0] << 16) | (data[1] << 8);
+#endif
   } else {
     return 0;
   }
@@ -512,7 +549,12 @@ static uint8_t scan_table(uint8_t owner, uint8_t dev, uint16_t table,
                           uint8_t unit, uint8_t *data) {
   FIL      *fil   = &partition[owner].imagehandle;
   uint32_t blocks = fil->fsize >> 8;
+#ifdef CONFIG_MD_DHD
+  uint32_t start, size;         // in 256 byte blocks, beyond 16 MB
+  uint16_t need;
+#else
   uint16_t start, size, need;   // in 256 byte blocks
+#endif
   uint8_t  count = 0, k, i, num, slot = owner;
   uint8_t  *e;
   UINT     n;
@@ -534,10 +576,15 @@ static uint8_t scan_table(uint8_t owner, uint8_t dev, uint16_t table,
       if (e[CE_TYPE] < CT_NATIVE || e[CE_TYPE] > 4)
         continue;               // empty, or no drive (CP/M, print buffer, ...)
       if (num > MD_MAX_PART)
-        goto invalid;
+        continue;               // no drive number for it (CMD HD: up to 254)
 
-      /* A start beyond 16 MB cannot be in the file. A size beyond is */
-      /* limited to 16 MB, no format uses more.                       */
+#ifdef CONFIG_MD_DHD
+      start = (((uint32_t)e[CE_START] << 16) |
+               ((uint16_t)e[CE_START+1] << 8) | e[CE_START+2]) * unit;
+      size  = (((uint16_t)e[CE_SIZE] << 8) | e[CE_SIZE+1]) * (uint32_t)unit;
+#else
+      /* A start beyond 16 MB cannot be in md_slot_base. A size beyond */
+      /* is limited to 16 MB, no format uses more.                      */
       if (e[CE_START])
         goto invalid;
       start = ((uint16_t)e[CE_START+1] << 8) | e[CE_START+2];
@@ -548,6 +595,7 @@ static uint8_t scan_table(uint8_t owner, uint8_t dev, uint16_t table,
         start <<= 1;
         size = (size & 0x8000) ? 0xffff : size << 1;
       }
+#endif
 
       /* the part of the partition its format uses */
       switch (e[CE_TYPE]) {
@@ -683,7 +731,7 @@ static uint8_t mount_container(uint8_t *path, uint8_t dev, uint8_t owner,
     parse_error(res, 1);
     goto done;
   }
-  table = container_table(dent->pvt.fat.realname, fil->fsize, &unit);
+  table = container_table(fil, dent->pvt.fat.realname, &unit, buf->data);
   if (table == 0) {
     set_error(ERROR_FILE_TYPE_MISMATCH);
     goto close;

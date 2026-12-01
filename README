@@ -1026,7 +1026,8 @@ Container images
 With CONFIG_MD_CONTAINERS=y (in addition to CONFIG_MULTIDRIVE=y; none
 of the configs/config-* files enables it) a device can be a CMD drive
 with all partitions of a container image: D1M, D2M and D4M images of a
-CMD FD-2000/FD-4000 and RL images of a CMD RAMLink. The drive is "*":
+CMD FD-2000/FD-4000, RL images of a CMD RAMLink and DHD images of a
+CMD HD (see below). The drive is "*":
 
   10:* = //GAMES/COLLECTION.D4M
 
@@ -1050,8 +1051,15 @@ partitions with their names from the table, and the system partition.
 - The partition table itself cannot be changed: no creating, deleting
   or renaming of partitions.
 - CD does not mount a container image, it only mounts disk images.
-- CMD HD images (DHD) and RAMLink images of the larger RLXL type are not
-  supported.
+- CMD HD images (DHD) need CONFIG_MD_DHD=y in addition (not in the
+  configs either). The system area is found by its signature on a 64 KB
+  boundary (0x30000 in all images known), the partition table through
+  its parameter block. Partitions may lie anywhere in the file, also
+  beyond 16 MB (this costs 2 bytes of RAM per drive of the pool). A CMD
+  HD can have up to 254 partitions; those numbered above 31 are left
+  out (in all container types), the others must fit into the pool, as
+  above.
+- RAMLink images of the larger RLXL type are not supported.
 
 Changing addresses
 ------------------
