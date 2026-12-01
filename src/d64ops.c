@@ -963,8 +963,12 @@ static int8_t nextdirentry(dh_t *dh) {
     if (checked_read(dh->part, dh->dir.d64.track, dh->dir.d64.sector, ops_scratch, 2, ERROR_ILLEGAL_TS_LINK))
       return 1;
 
-    /* Final directory sector? */
-    if (ops_scratch[0] == 0 || ops_scratch[1] == 0)
+    /* Final directory sector? Sector 0 of the directory track is the */
+    /* header on CBM formats, a link to it ends the directory too. In  */
+    /* a DNP a directory block can be sector 0 of any track.           */
+    if (ops_scratch[0] == 0 ||
+        (ops_scratch[1] == 0 &&
+         (partition[dh->part].imagetype & D64_TYPE_MASK) != D64_TYPE_DNP))
       return -1;
 
     dh->dir.d64.track  = ops_scratch[0];
