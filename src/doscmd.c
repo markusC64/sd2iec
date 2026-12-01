@@ -1795,6 +1795,56 @@ static void parse_new(void) {
 }
 
 
+#ifdef CONFIG_D64_VALIDATE
+/* -------------- */
+/*  V - Validate  */
+/* -------------- */
+/* V[drive][O][B][G-]: O keeps open files, B corrects the block counts, */
+/* G- ignores GEOS (like S-JiffyDOS). On FAT there is nothing to do.    */
+static void parse_validate(void) {
+  uint8_t *str = command_buffer + 1;
+  uint8_t part, flags = VALIDATE_GEOS;
+
+  clean_cmdbuffer();
+  part = parse_partition(&str);
+  if (part >= max_part) {
+    set_error(ERROR_DRIVE_NOT_READY);
+    return;
+  }
+
+  for (; *str; str++) {
+    switch (*str) {
+    case 'O':
+      flags |= VALIDATE_OPEN;
+      break;
+    case 'B':
+      flags |= VALIDATE_BLOCKS;
+      break;
+    case 'G':
+      if (str[1] != '-')
+        goto syntax;
+      str++;
+      flags &= (uint8_t)~VALIDATE_GEOS;
+      break;
+    case ':':
+    case ' ':
+    case 13:
+      break;
+    default:
+    syntax:
+      set_error(ERROR_SYNTAX_UNKNOWN);
+      return;
+    }
+  }
+
+  if (partition[part].fop == &d64ops) {
+    set_busy_led(1);
+    d64_validate(part, flags);
+    update_leds();
+  }
+}
+#endif
+
 /* -------------- */
 /*  P - Position  */
 /* -------------- */
@@ -3263,6 +3313,12 @@ void parse_doscommand(void) {
     parse_user();
     break;
 
+#ifdef CONFIG_D64_VALIDATE
+  case 'V':
+    parse_validate();
+    break;
+
+#endif
   case 'X':
     parse_xcommand();
     break;

@@ -40,6 +40,7 @@
 #include "d64ops.h"
 #include "flags.h"
 #include "cvt.h"
+#include "p00cache.h"
 
 #define D41_SIZE_MIN      D41_SIZE
 /* Max 7 additional tracks with 17 256 byte sectors each + 802 error bytes */
@@ -1628,7 +1629,7 @@ static uint16_t d64_freeblocks(uint8_t part) {
   return blocks;
 }
 
-#if defined(CONFIG_CVT) || defined(CONFIG_EINFO)
+#if defined(CONFIG_CVT) || defined(CONFIG_EINFO) || defined(CONFIG_D64_VALIDATE)
 /* GEOS part of a D64 directory entry */
 #define DIR_OFS_GEOS_INFO_TRACK  0x15
 #define DIR_OFS_GEOS_INFO_SECTOR 0x16
@@ -2881,6 +2882,444 @@ static uint8_t d64_delete(path_t *path, cbmdirent_t *dent) {
 
   return 1;
 }
+
+#ifdef CONFIG_D64_VALIDATE
+/* ------------------------------------------------------------------------- */
+/*  V - validate                                                             */
+/* ------------------------------------------------------------------------- */
+
+/* V walks every structure of the image from its directory and marks each  */
+/* block it reaches. With a P00 cache big enough for the bitmap of the     */
+/* largest image the marks go to a bitmap in the cache memory first and to */
+/* the BAM only at the end, so an error leaves the BAM as it was. Without  */
+/* it the BAM is cleared first and is the bitmap itself; on an error all   */
+/* blocks are allocated then, so nothing can be overwritten until the      */
+/* damage is repaired.                                                     */
+
+#define GEOS_OFS_BORDER  0xab   /* border block in the disk header */
+#define GEOS_OFS_SIG     0xad   /* "GEOS format V1.x"              */
+#define GEOS_SIG_LEN     11
+
+static const PROGMEM char geos_sig[] = "GEOS format";
+
+static uint8_t  val_part;
+static uint8_t  val_flags;
+static uint16_t val_count;      /* blocks marked for the current entry */
+#ifdef P00CACHE_LENDS
+static uint8_t *val_map;
+#else
+static uint16_t val_budget;     /* loop guard for tracks without BAM   */
+#endif
+
+static uint8_t val_ts_ok(uint8_t t, uint8_t s) {
+  return t >= 1 && t <= get_param(val_part, LAST_TRACK) &&
+         s < d64_sectors_per_track(val_part, t);
+}
+
+/* Mark a block: 0 newly marked, 1 already in use, 2 error */
+static uint8_t val_mark(uint8_t t, uint8_t s) {
+  uint8_t part = val_part;
+
+  if (!val_ts_ok(t, s)) {
+    set_error_ts(ERROR_ILLEGAL_TS_LINK, t, s);
+    return 2;
+  }
+
+#ifdef P00CACHE_LENDS
+  uint16_t lba = sector_lba(part, t, s);
+  uint8_t  bit = 1 << (lba & 7);
+
+  if (val_map[lba >> 3] & bit)
+    return 1;
+  val_map[lba >> 3] |= bit;
+#else
+  if (t <= get_param(part, LAST_BAM_TRACK)) {
+    int8_t res = is_free(part, t, s);
+
+    if (res < 0)
+      return 2;
+    if (res == 0)
+      return 1;
+    if (allocate_sector(part, t, s))
+      return 2;
+  } else if (--val_budget == 0) {
+    /* more blocks than the image has: a loop in the extra tracks */
+    set_error_ts(ERROR_ILLEGAL_TS_LINK, t, s);
+    return 2;
+  }
+#endif
+  val_count++;
+  return 0;
+}
+
+/* Mark n blocks of track t from sector s on, step apart */
+static uint8_t val_range(uint8_t t, uint8_t s, uint8_t n, uint8_t step) {
+  while (n--) {
+    if (val_mark(t, s) == 2)
+      return 1;
+    s += step;
+  }
+  return 0;
+}
+
+/**
+ * val_chain - mark a chain of blocks
+ * @t, @s  : first block, no chain if t is 0
+ * @rescue : end the chain at a bad link instead of failing
+ *
+ * A block in use already (another file, a loop) ends the chain without an
+ * error, like a cross link it stays allocated. Returns 0 if successful or
+ * 1 on error. With @rescue a bad link or a block in use ends the chain at
+ * the block before it, or leaves val_count at 0 if it is the first one.
+ */
+static uint8_t val_chain(uint8_t t, uint8_t s, uint8_t rescue) {
+  uint8_t  link[2];
+  uint8_t  any = 0;
+  uint32_t prev = 0;
+
+  while (t) {
+    uint8_t res = val_mark(t, s);
+
+    if (res) {
+      if (rescue) {
+        set_error(ERROR_OK);
+        if (any) {
+          /* last block, all 254 bytes used */
+          link[0] = 0;
+          link[1] = 0xff;
+          return image_write(val_part, prev, link, 2, 0);
+        }
+        return 0;
+      }
+      return res == 2;
+    }
+
+    any  = 1;
+    prev = sector_offset(val_part, t, s);
+    if (image_read(val_part, prev, link, 2))
+      return 1;
+    t = link[0];
+    s = link[1];
+  }
+  return 0;
+}
+
+/* Mark the blocks of a file. Returns 1 on error. */
+static uint8_t val_file(uint8_t *e, uint8_t geos) {
+  uint8_t kind = e[DIR_OFS_FILE_TYPE] & TYPE_MASK;
+
+  if (kind == TYPE_CBM &&
+      (partition[val_part].imagetype & D64_TYPE_MASK) == D64_TYPE_D81) {
+    /* 1581 partition: a range of whole blocks, not a chain */
+    uint16_t n = e[DIR_OFS_SIZE_LOW] | (e[DIR_OFS_SIZE_HI] << 8);
+    uint8_t  t = e[DIR_OFS_TRACK], s = e[DIR_OFS_SECTOR];
+
+    while (n--) {
+      if (val_mark(t, s) == 2)
+        return 1;
+      if (++s == 40) {
+        s = 0;
+        t++;
+      }
+    }
+    return 0;
+  }
+
+  /* REL: the side sectors (super side sector first) */
+  if (kind == TYPE_REL && val_chain(e[DIR_OFS_SIDE_TRACK], e[DIR_OFS_SIDE_SECTOR], 0))
+    return 1;
+
+  if (geos) {
+    /* GEOS: info block (a TopDesk folder is just that) */
+    if (val_mark(e[DIR_OFS_GEOS_INFO_TRACK], e[DIR_OFS_GEOS_INFO_SECTOR]) == 2)
+      return 1;
+
+    if (e[DIR_OFS_GEOS_STRUCT] == 1 && e[DIR_OFS_TRACK]) {
+      /* VLIR: the index block and the chain of each record */
+      uint8_t  ts[2];
+      uint32_t ofs = sector_offset(val_part, e[DIR_OFS_TRACK], e[DIR_OFS_SECTOR]);
+
+      switch (val_mark(e[DIR_OFS_TRACK], e[DIR_OFS_SECTOR])) {
+      case 2:
+        return 1;
+      case 1:
+        return 0;               // in use already, its records too
+      }
+      for (uint8_t i = 2; i; i += 2) {
+        if (image_read(val_part, ofs + i, ts, 2))
+          return 1;
+        /* 00/00: no more records, 00/ff: empty record */
+        if (ts[0] && val_chain(ts[0], ts[1], 0))
+          return 1;
+      }
+      return 0;
+    }
+  }
+
+  return val_chain(e[DIR_OFS_TRACK], e[DIR_OFS_SECTOR], 0);
+}
+
+/* Set every block of the BAM: free, used or as in the bitmap */
+#define VAL_BAM_FREE  0
+#define VAL_BAM_USED  1
+#define VAL_BAM_MAP   2
+
+#define VAL_DIRTY     0x80   /* in flags: the entry needs to be written */
+
+static uint8_t val_bam(uint8_t how) {
+  uint8_t part = val_part, last = get_param(part, LAST_BAM_TRACK), t = 0;
+  uint8_t used = how;
+
+  do {                          // a DNP can have 255 tracks
+    t++;
+    for (uint16_t s = 0; s < d64_sectors_per_track(part, t); s++) {
+#ifdef P00CACHE_LENDS
+      if (how == VAL_BAM_MAP) {
+        uint16_t lba = sector_lba(part, t, s);
+
+        used = val_map[lba >> 3] & (1 << (lba & 7));
+      }
+#endif
+      if (used ? allocate_sector(part, t, s) : free_sector(part, t, s))
+        return 1;
+    }
+  } while (t != last);
+  return 0;
+}
+
+/* Is the entry a GEOS file whose structures V follows? */
+static uint8_t val_is_geos(uint8_t *e) {
+  return (val_flags & VALIDATE_GEOS) && cvt_is_geos(e) &&
+         val_ts_ok(e[DIR_OFS_GEOS_INFO_TRACK], e[DIR_OFS_GEOS_INFO_SECTOR]);
+}
+
+/**
+ * d64_validate - rebuild the BAM from the directory (V)
+ * @part : partition
+ * @flags: VALIDATE_* options
+ *
+ * Open files are scratched (only their entries, like the CBM drives do),
+ * with VALIDATE_OPEN sequential files are kept with the blocks their chain
+ * reaches. Open REL files are always scratched, open GEOS files are kept
+ * with VALIDATE_GEOS because it is unknown when GEOS marks them as open.
+ * Directories (DNP) and partitions (D81) are never changed.
+ */
+void d64_validate(uint8_t part, uint8_t flags) {
+  uint8_t  e[32];
+  uint8_t  type = partition[part].imagetype & D64_TYPE_MASK;
+  uint8_t  t, s, res;
+  uint8_t  dt, ds, i;           // position: entry i of directory block dt/ds
+  uint8_t  ht = 1, hs = 1;      // DNP: header of the current directory
+  uint8_t  ft, fs;              // first directory block after the border
+  uint8_t  border = 0;
+  struct d64dh dh;
+
+  if (!(image_fil(part)->flag & FA_WRITE) ||
+      (partition[part].imagetype & D64_IS_READLNLY)) {
+    set_error(ERROR_WRITE_PROTECT);
+    return;
+  }
+
+  val_part  = part;
+  val_flags = flags;
+
+#ifdef P00CACHE_LENDS
+  val_map = p00cache_lend();
+  memset(val_map, 0,
+         (sector_lba(part, get_param(part, LAST_TRACK),
+                     d64_sectors_per_track(part, get_param(part, LAST_TRACK)) - 1) >> 3) + 1);
+#else
+  val_budget = sector_lba(part, get_param(part, LAST_TRACK),
+                          d64_sectors_per_track(part, get_param(part, LAST_TRACK)) - 1) + 1;
+  /* the BAM is the bitmap: everything free */
+  if (val_bam(VAL_BAM_FREE))
+    goto fail;
+#endif
+
+  /* header, BAM and what the format allocates besides the directory */
+  ft = get_param(part, DIR_TRACK);
+  fs = get_param(part, DIR_START_SECTOR);
+  res = 0;
+  switch (type) {
+  case D64_TYPE_DNP:
+    res = val_range(1, 0, 34, 1);   // boot block, header, 32 BAM blocks
+    break;
+  case D64_TYPE_D81:
+    res = val_range(40, 0, 3, 1);
+    break;
+  case D64_TYPE_D80:
+  case D64_TYPE_D82:
+    res = val_range(39, 0, 1, 1) ||
+          val_range(38, 0, type == D64_TYPE_D80 ? 2 : 4, 3);
+    break;
+  case D64_TYPE_D71:
+    res = val_range(D71_BAM2_TRACK, 0, 19, 1);
+    /* falls through */
+  default:
+    res |= val_range(18, 0, 1, 1);
+    break;
+  }
+  if (res)
+    goto fail;
+
+  /* the disk header: GEOS border block, the first directory block of DNP */
+  if (image_read(part, sector_offset(part, ft, type == D64_TYPE_DNP), e, 2))
+    goto fail;
+  if (type == D64_TYPE_DNP) {
+    ft = e[0];
+    fs = e[1];
+  }
+  dt = ft;
+  ds = fs;
+  if (flags & VALIDATE_GEOS) {
+    uint8_t sig[GEOS_SIG_LEN + 2];
+
+    if (image_read(part, sector_offset(part, get_param(part, DIR_TRACK),
+                                       type == D64_TYPE_DNP) + GEOS_OFS_BORDER,
+                   sig, sizeof(sig)))
+      goto fail;
+    if (!memcmp_P(sig + 2, geos_sig, GEOS_SIG_LEN) && sig[0]) {
+      /* the border block is a directory block, its link is 00/ff in */
+      /* GEOS 2.0; a chain (said of Wheels) is followed all the same  */
+      dt = sig[0];
+      ds = sig[1];
+      border = 1;
+    }
+  }
+
+  i = 0;
+  while (1) {
+    if (i == 0) {
+      /* a new directory block */
+      res = val_mark(dt, ds);
+      if (res == 2)
+        goto fail;
+      if (res == 1)
+        goto end_of_dir;        // in use already: a loop, end here
+    }
+
+    if (i < 8) {
+      dh.track  = dt;
+      dh.sector = ds;
+      dh.entry  = i++;
+      if (read_entry(part, &dh, e))
+        goto fail;
+
+      uint8_t ftype = e[DIR_OFS_FILE_TYPE];
+      uint8_t kind  = ftype & TYPE_MASK;
+      uint8_t geos  = val_is_geos(e);
+
+      if (ftype == 0)
+        continue;               // scratched
+
+      if (kind == TYPE_DIR && type == D64_TYPE_DNP) {
+        /* subdirectory: descend if its header points back to here */
+        t = e[DIR_OFS_TRACK];
+        s = e[DIR_OFS_SECTOR];
+        res = val_mark(t, s);
+        if (res == 2)
+          goto fail;
+        if (res == 1)
+          continue;             // visited already
+        uint32_t hdr = sector_offset(part, t, s);
+        if (image_read(part, hdr + DNP_DIRHEADER_PARENTHDR_TRACK, e, 5) ||
+            image_read(part, hdr, e + 5, 2))
+          goto fail;
+        if (e[0] != ht || e[1] != hs || e[2] != dt || e[3] != ds ||
+            e[4] != dh.entry * 32 + 2) {
+          set_error_ts(ERROR_DIR_ERROR, t, s);
+          goto fail;
+        }
+        ht = t;
+        hs = s;
+        dt = e[5];
+        ds = e[6];
+        i  = 0;
+        continue;
+      }
+
+      val_count = 0;
+      if (!(ftype & FLAG_SPLAT) && !geos && kind <= TYPE_REL) {
+        /* an open file */
+        if ((flags & VALIDATE_OPEN) && kind != TYPE_REL) {
+          if (val_chain(e[DIR_OFS_TRACK], e[DIR_OFS_SECTOR], 1))
+            goto fail;
+        }
+        if (val_count) {
+          e[DIR_OFS_FILE_TYPE] |= FLAG_SPLAT;
+          flags |= VAL_DIRTY;    // write the entry
+        } else {
+          e[DIR_OFS_FILE_TYPE] = 0;
+          if (write_entry(part, &dh, e, 0))
+            goto fail;
+          continue;
+        }
+      } else if (val_file(e, geos))
+        goto fail;
+
+      if ((flags & (VALIDATE_BLOCKS | VAL_DIRTY)) && kind <= TYPE_REL &&
+          (uint16_t)(e[DIR_OFS_SIZE_LOW] | (e[DIR_OFS_SIZE_HI] << 8)) != val_count) {
+        e[DIR_OFS_SIZE_LOW] = val_count;
+        e[DIR_OFS_SIZE_HI]  = val_count >> 8;
+        flags |= VAL_DIRTY;
+      }
+      if (flags & VAL_DIRTY) {
+        flags &= (uint8_t)~VAL_DIRTY;
+        if (write_entry(part, &dh, e, 0))
+          goto fail;
+      }
+      continue;
+    }
+
+    /* next directory block */
+    if (image_read(part, sector_offset(part, dt, ds), e, 2))
+      goto fail;
+    if (e[0]) {
+      dt = e[0];
+      ds = e[1];
+      i  = 0;
+      continue;
+    }
+
+  end_of_dir:
+    if (border) {
+      /* end of the border blocks, now the directory */
+      border = 0;
+      dt = ft;
+      ds = fs;
+      i  = 0;
+      continue;
+    }
+    if (ht == 1 && hs == 1)
+      break;                    // root directory: done
+
+    /* DNP: back to the entry after this directory in its parent */
+    if (image_read(part, sector_offset(part, ht, hs) + DNP_DIRHEADER_PARENTHDR_TRACK, e, 5))
+      goto fail;
+    ht = e[0];
+    hs = e[1];
+    dt = e[2];
+    ds = e[3];
+    i  = (e[4] >> 5) + 1;
+  }
+
+#ifdef P00CACHE_LENDS
+  /* everything is fine: the bitmap becomes the BAM */
+  val_bam(VAL_BAM_MAP);
+#endif
+  return;
+
+ fail:
+#ifndef P00CACHE_LENDS
+  /* the BAM is half rebuilt: allocate everything */
+  res = current_error;
+  val_bam(VAL_BAM_USED);
+  if (res)
+    current_error = res;        // keep the error and its track/sector
+#endif
+  return;
+}
+#endif
 
 static void d64_read_sector(buffer_t *buf, uint8_t part, uint8_t track, uint8_t sector) {
   d64_lastread.track = track;

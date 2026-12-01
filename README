@@ -449,6 +449,43 @@ Supported commands:
   Real hard reset - this command causes a restart of the AVR processor
   (skipping the bootloader if installed). <Shift-J> is character code 202.
 
+- V[drive][O][B][G-]
+  Validate, a build option (CONFIG_D64_VALIDATE). It rebuilds the BAM of
+  a disk image from its directory: a block is allocated if a file, a
+  directory or the disk itself uses it, otherwise it is free. On FAT
+  there is nothing to do.
+
+  drive is the partition, or on a CBM DOS 2 dual drive the drive 0 or 1,
+  as with the other commands: V validates the current one, V1 or V12 the
+  given one, the options follow the number (V1OB, V3G-).
+
+  V knows the side sectors of REL files (with super side sector), the
+  subdirectories of DNP images, the partitions of D81 images and, unless
+  G- is given, GEOS: info blocks, VLIR records, the border block with
+  its files (also a chain of them) and TopDesk folders. G- validates like the CBM drives, which
+  frees the GEOS structures, as the G- of S-JiffyDOS does.
+
+  Open files (not closed, shown with * in the directory) are scratched
+  like on the CBM drives: the entry is cleared, its blocks become free.
+  With O a PRG, SEQ, USR or DEL file is kept instead, with the blocks its
+  chain reaches up to the first bad link, and closed with the right block
+  count. Open REL files are always scratched. Open GEOS files are kept
+  unless G- is given, because GEOS may mark a file as open while it
+  works on it.
+
+  B also corrects the block counts in the directory entries of files.
+  Without B they stay as they are, directory art often depends on them.
+
+  A chain that runs into a block in use already (another file, a loop)
+  ends there without an error, the blocks stay allocated. A bad link
+  (illegal track or sector) stops V with 67,ILLEGAL TRACK OR SECTOR, a
+  DNP directory whose header does not point back to its entry with
+  71,DIR ERROR. If the P00 cache is enabled with CONFIG_P00CACHE_SIZE of
+  at least 8160 bytes, V borrows its memory and the BAM stays unchanged
+  on such an error (the cache is empty afterwards). Otherwise V works
+  directly on the BAM and allocates all blocks on an error, so nothing
+  can be overwritten until the damage is repaired.
+
 - X: Extended commands. If you use JiffyDOS, you can send them by using
   @"X..." - without quotes you'll just receive an error.
 

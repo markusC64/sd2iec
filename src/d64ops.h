@@ -86,6 +86,14 @@ uint8_t d64_extend_image(uint8_t part, uint8_t tracks);
 /* set an error code for a sector */
 uint8_t d64_set_error(uint8_t part, uint8_t track, uint8_t sector, uint8_t error);
 
+#ifdef CONFIG_D64_VALIDATE
+/* V: rebuild the BAM from the directory */
+#define VALIDATE_GEOS    1    /* GEOS structures, off with G-          */
+#define VALIDATE_OPEN    2    /* O: keep open files, end their chains  */
+#define VALIDATE_BLOCKS  4    /* B: correct the block counts of files  */
+void d64_validate(uint8_t part, uint8_t flags);
+#endif
+
 #ifdef CONFIG_EINFO
 /* E?: what kind of file it is (GEOS VLIR/GEOS SEQ/CBM) */
 uint8_t d64_describe(path_t *path, cbmdirent_t *dent, uint8_t *out);
