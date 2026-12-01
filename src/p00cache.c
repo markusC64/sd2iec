@@ -46,6 +46,14 @@ void p00cache_invalidate(void) {
   entries    = 0;
 }
 
+#ifdef P00CACHE_LENDS
+/* V borrows the memory of the cache, its contents are gone afterwards */
+uint8_t *p00cache_lend(void) {
+  p00cache_invalidate();
+  return (uint8_t *)p00cache;
+}
+#endif
+
 uint8_t *p00cache_lookup(uint8_t part, uint32_t cluster) {
   /* fail if it's for a different partition */
   if (part != cache_part)
