@@ -264,6 +264,9 @@ static uint8_t get_device(uint8_t file_address) {
 typedef struct {
   uint8_t  address;
   uint8_t  drive;
+#ifdef CONFIG_MD_CONTAINERS
+  uint8_t  force;        /* "!" in front: as many partitions as fit */
+#endif
   uint8_t  addr_len;     /* number of address digits */
   uint8_t  addr_start;   /* offset of the address    */
   uint8_t  path_start;   /* offset of the path       */
@@ -276,9 +279,10 @@ typedef struct {
  * @h   : receives the parsed values
  *
  * Returns 1 for a drive line with an address of 4..30 or 0 (the own
- * address) and a drive number of 0..9 (or "*", MD_CONTAINER), 0 for
- * comments, blank lines and everything else. The end of the line
- * (0, CR or LF) fails every check of the head, so no length is needed.
+ * address) and a drive number of 0..9 (or "*", MD_CONTAINER, which may
+ * have a "!" in front of the address), 0 for comments, blank lines and
+ * everything else. The end of the line (0, CR or LF) fails every check
+ * of the head, so no length is needed.
  */
 static uint8_t parse_head(uint8_t *line, md_head_t *h) {
   uint8_t i = 0;
@@ -286,6 +290,14 @@ static uint8_t parse_head(uint8_t *line, md_head_t *h) {
 #define BLANKS() while (line[i] == ' ' || line[i] == '\t') i++
 
   BLANKS();
+#ifdef CONFIG_MD_CONTAINERS
+  h->force = 0;
+  if (line[i] == '!') {
+    h->force = 1;
+    i++;
+    BLANKS();
+  }
+#endif
   h->addr_start = i;
   h->address    = 0;
   while (isdigit(line[i]) && i - h->addr_start < 3)
@@ -308,6 +320,10 @@ static uint8_t parse_head(uint8_t *line, md_head_t *h) {
   {
     if (!isdigit(line[i]))
       return 0;
+#ifdef CONFIG_MD_CONTAINERS
+    if (h->force)
+      return 0;               // "!" only for a container
+#endif
     h->drive = line[i++] - '0';
   }
 
@@ -536,6 +552,7 @@ static uint16_t container_table(FIL *fil, uint8_t *name, uint8_t *unit,
  * @table: offset of the partition table in 256 byte blocks
  * @unit : unit of the table entries in 256 byte blocks
  * @data : 256 byte work area
+ * @force: mount as many partitions as there are drives for ("!")
  *
  * Partitions of the types 1541, 1571, 1581 and native become drives,
  * the others are left out. Every one of them must lie in the file and
@@ -543,10 +560,12 @@ static uint16_t container_table(FIL *fil, uint8_t *name, uint8_t *unit,
  * number of partitions is returned, 0 with the error channel set for
  * an invalid table. With @dev each partition is mounted on a free slot,
  * the first one on @owner, and the number of slots used is returned,
- * 0 if a partition could not be mounted.
+ * 0 if a partition could not be mounted. A partition number above
+ * MD_MAX_PART gives 70,NO CHANNEL, with @force such a partition is
+ * left out, as are those for which no slot is left.
  */
 static uint8_t scan_table(uint8_t owner, uint8_t dev, uint16_t table,
-                          uint8_t unit, uint8_t *data) {
+                          uint8_t unit, uint8_t *data, uint8_t force) {
   FIL      *fil   = &partition[owner].imagehandle;
   uint32_t blocks = fil->fsize >> 8;
 #ifdef CONFIG_MD_DHD
@@ -575,8 +594,13 @@ static uint8_t scan_table(uint8_t owner, uint8_t dev, uint16_t table,
       }
       if (e[CE_TYPE] < CT_NATIVE || e[CE_TYPE] > 4)
         continue;               // empty, or no drive (CP/M, print buffer, ...)
-      if (num > MD_MAX_PART)
-        continue;               // no drive number for it (CMD HD: up to 254)
+      if (num > MD_MAX_PART) {
+        /* no drive number for it (a CMD HD has up to 254 partitions) */
+        if (force)
+          continue;
+        set_error(ERROR_NO_CHANNEL);
+        return 0;
+      }
 
 #ifdef CONFIG_MD_DHD
       start = (((uint32_t)e[CE_START] << 16) |
@@ -618,8 +642,12 @@ static uint8_t scan_table(uint8_t owner, uint8_t dev, uint16_t table,
 
       /* mount it on the next free slot, the first one on the owner; */
       /* a slot in a container always has its device                  */
-      if (count)
-        for (slot = 0; md_slot_dev[slot] != MD_NO_DEVICE; slot++) ;
+      if (count) {
+        for (slot = 0; slot < MD_MAX_SLOTS &&
+                       md_slot_dev[slot] != MD_NO_DEVICE; slot++) ;
+        if (slot == MD_MAX_SLOTS)
+          return count;         // "!": no drive left for the others
+      }
       partition[slot].fop             = &fatops;
       partition[slot].fatfs           = partition[owner].fatfs;
       partition[slot].current_dir.fat = md_slot_root[owner];
@@ -659,13 +687,15 @@ static uint8_t scan_table(uint8_t owner, uint8_t dev, uint16_t table,
  * @dev  : device the partitions are for
  * @owner: free slot for the first partition, which holds the file
  * @start: like for mount_slot
+ * @force: "!": mount the partitions there are drives for, not all
  *
  * Returns the number of slots used, 0 with the error channel set if
- * the container could not be mounted completely. Then nothing changed.
- * md_active must be 0, like for mount_slot.
+ * the container could not be mounted completely (70,NO CHANNEL if not
+ * all partitions can become drives and @force is not set). Then
+ * nothing changed. md_active must be 0, like for mount_slot.
  */
 static uint8_t mount_container(uint8_t *path, uint8_t dev, uint8_t owner,
-                               uint8_t start) {
+                               uint8_t start, uint8_t force) {
   uint8_t     *name, *p, saved = 0, unit = 0, count, nfree, i, err;
   uint16_t    table = 0;
   buffer_t    *buf;
@@ -738,19 +768,19 @@ static uint8_t mount_container(uint8_t *path, uint8_t dev, uint8_t owner,
   }
 
   /* check everything first, the partitions must all fit */
-  count = scan_table(owner, MD_NO_DEVICE, table, unit, buf->data);
+  count = scan_table(owner, MD_NO_DEVICE, table, unit, buf->data, force);
   if (count == 0)
     goto close;
   for (i = 0, nfree = 0; i < MD_MAX_SLOTS; i++)
     if (md_slot_dev[i] == MD_NO_DEVICE)
       nfree++;
-  if (count > nfree) {
+  if (count > nfree && !force) {
     count = 0;
     set_error(ERROR_NO_CHANNEL);
     goto close;
   }
 
-  count = scan_table(owner, dev, table, unit, buf->data);
+  count = scan_table(owner, dev, table, unit, buf->data, force);
   if (count) {
     md_dev[dev].table = table;
     set_error(ERROR_OK);
@@ -830,7 +860,7 @@ static uint8_t apply_line(uint8_t *line, uint8_t slot) {
   if (dev != MD_NO_DEVICE && h.drive == MD_CONTAINER) {
     if (md_dev[dev].dual || first_drive(dev) != MD_NO_SLOT)
       return 0;
-    return mount_container(line + h.path_start, dev, slot, MD_NO_SLOT);
+    return mount_container(line + h.path_start, dev, slot, MD_NO_SLOT, h.force);
   }
   if (dev != MD_NO_DEVICE && md_dev[dev].table)
     return 0;
@@ -932,7 +962,11 @@ uint8_t md_edit_load(md_edit_t *tab, uint8_t max, uint8_t *exists) {
     tab[count].address      = h.address;
     tab[count].file_drive   = h.drive;
     tab[count].drive        = h.drive;
+#ifdef CONFIG_MD_CONTAINERS
+    tab[count].flags        = h.force ? MDE_FORCE : 0;
+#else
     tab[count].flags        = 0;
+#endif
     count++;
   }
 
@@ -983,7 +1017,13 @@ static FRESULT put_line(FIL *out, md_edit_t *e, uint8_t crlf) {
   else
 #endif
     mid[1] += e->drive;
-  res = put_address(out, e->address);
+  res = FR_OK;
+#ifdef CONFIG_MD_CONTAINERS
+  if (e->flags & MDE_FORCE)
+    res = put(out, "!", 1);
+  if (res == FR_OK)
+#endif
+    res = put_address(out, e->address);
   if (res == FR_OK)
     res = put(out, mid, sizeof(mid));
   if (res == FR_OK)
@@ -1558,7 +1598,7 @@ static void xv_add(uint8_t *line) {
   md_active = 0;
 #ifdef CONFIG_MD_CONTAINERS
   if (h.drive == MD_CONTAINER)
-    ok = mount_container(line + h.path_start, newdev, slot, current_part);
+    ok = mount_container(line + h.path_start, newdev, slot, current_part, h.force);
   else
 #endif
     ok = mount_slot(line + h.path_start, slot, current_part);
