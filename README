@@ -685,10 +685,12 @@ Supported commands:
              device is free, otherwise the error of the path (e.g.
              62,FILE NOT FOUND) if it does not exist.
     XV+a:*=path Set up a new device a with all partitions of a container
-             image (D1M, D2M, D4M, RL), only with CONFIG_MD_CONTAINERS
+             image (D1M, D2M, D4M, RL, DHD), only with CONFIG_MD_CONTAINERS
              (see "Container images" below). 30,SYNTAX ERROR if device a
              exists, 79,IMAGE INVALID for an invalid partition table,
-             70,NO CHANNEL if not all partitions fit.
+             70,NO CHANNEL if not all partitions can become drives.
+    XV+!a:*=path The same, but with the partitions there are drives for,
+             the others are left out.
     XV-a:d   Delete drive d of device a. Not for a container device.
     XV-a     Delete device a.
     XV-      Delete all devices, sd2iec is a single drive again.
@@ -1042,9 +1044,17 @@ other types (CP/M, print buffer, ...) are left out. $=P lists the
 partitions with their names from the table, and the system partition.
 
 - The container is mounted completely or not at all: if a partition is
-  invalid or does not fit into the pool of drives, the device is not
-  set up. Each partition takes a drive of the pool, so the pool should
-  be large enough, e.g. CONFIG_MAX_PARTITIONS=20 (at most 16 drives).
+  invalid, the device is not set up. If not all partitions can become
+  drives, because the pool of drives is too small or a partition number
+  is above 31, the device is not set up either (70,NO CHANNEL), unless
+  the line has a "!" in front of the address:
+
+    !10:* = //HD.DHD        XV+!10:*=//HD.DHD
+
+  Then the partitions are mounted in the order of the table as long as
+  there are drives, and the others are left out. Each partition takes a
+  drive of the pool, so the pool should be large enough, e.g.
+  CONFIG_MAX_PARTITIONS=20 (at most 16 drives). XW keeps the "!".
 - Such a device has nothing but the partitions of its container: a "*"
   line for an address that already has drives (or the other way round)
   is ignored, XV+ and XV-a:d give 30,SYNTAX ERROR. XV-a deletes it.
@@ -1059,9 +1069,8 @@ partitions with their names from the table, and the system partition.
   boundary (0x30000 in all images known), the partition table through
   its parameter block. Partitions may lie anywhere in the file, also
   beyond 16 MB (this costs 2 bytes of RAM per drive of the pool). A CMD
-  HD can have up to 254 partitions; those numbered above 31 are left
-  out (in all container types), the others must fit into the pool, as
-  above.
+  HD can have up to 254 partitions, those numbered above 31 can only be
+  left out with "!", see above.
 - RAMLink images of the larger RLXL type are not supported.
 
 Changing addresses

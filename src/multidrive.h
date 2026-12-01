@@ -155,6 +155,7 @@ uint8_t md_reinit(uint8_t req);
 #define MDE_NEWPATH      2     /* write the line anew with path       */
 #define MDE_ALLDRIVES    4     /* matches the lines of all drives     */
 #define MDE_NEWDRIVE     8     /* write the line anew with new drive  */
+#define MDE_FORCE        16    /* the line has a "!" (container)       */
 
 /* One drive line while editing the configuration */
 typedef struct {
