@@ -119,6 +119,10 @@ ifeq ($(CONFIG_MULTIDRIVE),y)
   SRC += multidrive.c
 endif
 
+ifeq ($(CONFIG_CMD_LOG),y)
+  SRC += cmdlog.c
+endif
+
 # Additional hardware support enabled in the config file
 ifdef CONFIG_ADD_SD
   SRC += sdcard.c

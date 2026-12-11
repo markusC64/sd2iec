@@ -62,6 +62,7 @@
 #include "menu.h"
 #include "eeprom-conf.h"
 #include "multidrive.h"
+#include "cmdlog.h"
 
 // -------------------------------------------------------------------------
 //  Global variables
@@ -878,6 +879,7 @@ void handle_ieee488(void) {
       }
     } else if (cmd4 == IEEE_CLOSE) {      // CLOSE
       if (ieee488_ListenActive) {
+        cmdlog(CMDLOG_CLOSE, sa, NULL, 0);
         printf("CLO %d\r\n", sa);
         if (sa == 15) {
           free_multiple_buffers(FMB_DEV_USER_CLEAN);

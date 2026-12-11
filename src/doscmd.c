@@ -55,6 +55,7 @@
 #include "doscmd.h"
 #include "menu.h"
 #include "multidrive.h"
+#include "cmdlog.h"
 
 #define CURSOR_RIGHT 0x1d
 
@@ -3175,6 +3176,8 @@ void parse_doscommand(void) {
     set_error(ERROR_SYNTAX_TOOLONG);
     return;
   }
+
+  cmdlog(CMDLOG_COMMAND, 15, command_buffer, command_length);
 
 #ifdef CONFIG_COMMAND_CHANNEL_DUMP
 #  ifdef CONFIG_HAVE_IEC
