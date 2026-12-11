@@ -1829,8 +1829,11 @@ uint8_t fat_getdirlabel(path_t *path, uint8_t *label) {
     }
   }
 
-  if (*name)
-    memcpy(label, name, ustrlen(name));
+  if (*name) {
+    uint8_t n = ustrlen(name);                   /* an LFN can have up to   */
+    if (n > CBM_NAME_LENGTH) n = CBM_NAME_LENGTH; /* _MAX_LFN_LENGTH chars,  */
+    memcpy(label, name, n);                      /* the label has 16        */
+  }
 
   if (res == FR_OK)
     return 0;
