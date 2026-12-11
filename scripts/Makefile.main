@@ -119,6 +119,10 @@ ifeq ($(CONFIG_MULTIDRIVE),y)
   SRC += multidrive.c
 endif
 
+ifeq ($(CONFIG_MD_LP),y)
+  SRC += lp.c
+endif
+
 ifeq ($(CONFIG_CMD_LOG),y)
   SRC += cmdlog.c
 endif

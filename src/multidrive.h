@@ -87,6 +87,10 @@ typedef struct {
   uint16_t table;             /* partition table of a container device */
                               /*   in 256 byte blocks, 0 = none         */
 #endif
+#ifdef CONFIG_MD_LP
+  uint8_t lp;                 /* an LP device: it only listens and     */
+                              /*   records everything in a file (lp.c) */
+#endif
 } md_device_t;
 
 #ifdef CONFIG_MULTIDRIVE
@@ -196,9 +200,31 @@ static inline uint8_t md_dev_address(uint8_t idx) {
 /* Non-zero if a bus address belongs to one of the devices */
 #define md_is_address(a) (md_find(a) != MD_NO_DEVICE)
 
-/* Non-zero if a TALK (base 0x40) or LISTEN (0x20) command is for us */
+#ifdef CONFIG_MD_LP
+/* Non-zero if device idx is an LP device */
+static inline uint8_t md_is_lp(uint8_t idx) {
+  return idx < MD_MAX_DEVICES && md_dev[idx].lp;
+}
+#else
+#  define md_is_lp(idx) 0
+#endif
+
+/* Non-zero if a bus address belongs to one of the drives, not to an */
+/* LP device                                                         */
+static inline uint8_t md_is_drive_address(uint8_t addr) {
+  uint8_t idx = md_find(addr);
+
+  return idx != MD_NO_DEVICE && !md_is_lp(idx);
+}
+
+/* Non-zero if a TALK (base 0x40) or LISTEN (0x20) command is for one */
+/* of our drives                                                       */
 #define md_bus_cmd(cmd, base) \
-  (((cmd) & 0xe0) == (base) && md_is_address((cmd) & 0x1f))
+  (((cmd) & 0xe0) == (base) && md_is_drive_address((cmd) & 0x1f))
+
+/* Non-zero if a LISTEN command is for an LP device */
+#define md_lp_cmd(cmd) \
+  (((cmd) & 0xe0) == 0x20 && md_is_lp(md_find((cmd) & 0x1f)))
 
 /* Return the partition index of a drive number of the current device:  */
 /* with CMD semantics drive 0 is the current partition. MD_NO_SLOT if   */
@@ -272,6 +298,9 @@ static inline uint8_t md_part_visible(uint8_t part) {
 #  define md_find(a)     ((a) == device_address ? 0 : MD_NO_DEVICE)
 #  define md_is_address(a) ((a) == device_address)
 #  define md_bus_cmd(cmd, base) ((cmd) == (base) + device_address)
+#  define md_is_drive_address(a) ((a) == device_address)
+#  define md_is_lp(idx)  0
+#  define md_lp_cmd(cmd) 0
 #  define md_select(i)   do {} while (0)
 #  define MD_CUR_ADDRESS device_address
 #  define md_init()      do {} while (0)

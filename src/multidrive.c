@@ -81,6 +81,7 @@
 #include "parser.h"
 #include "ustring.h"
 #include "utils.h"
+#include "lp.h"
 #include "multidrive.h"
 
 uint8_t     md_active;
@@ -451,6 +452,151 @@ static uint8_t mount_slot(uint8_t *path, uint8_t slot, uint8_t start) {
     md_slot_imgroot |= 1U << slot;
   return 1;
 }
+
+#ifdef CONFIG_MD_LP
+/* ------------------------------------------------------------------------- */
+/*  LP devices: "<address> : LP = <path>", see lp.c                          */
+/* ------------------------------------------------------------------------- */
+
+/**
+ * lp_head - parse the start of an LP line or XV+ command
+ * @line: 0-terminated line, ASCII or PETSCII
+ * @addr: receives the address, 4..30
+ *
+ * Returns the offset of the path, 0 if it is no LP line.
+ */
+static uint8_t lp_head(uint8_t *line, uint8_t *addr) {
+  uint8_t i = 0, n = 0, a = 0;
+
+#define BLANKS() while (line[i] == ' ' || line[i] == '\t') i++
+
+  BLANKS();
+  while (isdigit(line[i]) && n < 3) {
+    a = a * 10 + (line[i++] - '0');
+    n++;
+  }
+  if (n == 0 || a < 4 || a > 30)
+    return 0;
+  BLANKS();
+  if (line[i++] != ':')
+    return 0;
+  BLANKS();
+  if ((line[i] & 0xdf) != 'L' || (line[i + 1] & 0xdf) != 'P')
+    return 0;
+  i += 2;
+  BLANKS();
+  if (line[i++] != '=')
+    return 0;
+  BLANKS();
+  *addr = a;
+  return i;
+
+#undef BLANKS
+}
+
+/**
+ * lp_split - split the path of an LP line into directory and file name
+ * @spec: path, 0-terminated; cut behind the directory part
+ * @name: receives the file name, CBM_NAME_LENGTH+1 bytes
+ * @type: receives the file type, SEQ if none is given
+ *
+ * "//PRINT/LOG,S", "1:LOG", "LOG": the name is what follows the last
+ * '/' or ':', with ",S", ",P" or ",U" for the type. Returns 0 for a
+ * syntax error.
+ */
+static uint8_t lp_split(uint8_t *spec, uint8_t *name, uint8_t *type) {
+  uint8_t *p, *sep = NULL, len;
+
+  strip_trailing(spec);
+  for (p = spec; *p; p++)
+    if (*p == '/' || *p == ':')
+      sep = p;
+  p = sep ? sep + 1 : spec;
+
+  for (len = 0; p[len] && p[len] != ','; len++) {
+    if (len == CBM_NAME_LENGTH || p[len] == '*' || p[len] == '?' ||
+        p[len] == '=' || p[len] == '"')
+      return 0;
+    name[len] = p[len];
+  }
+  if (len == 0)
+    return 0;
+  name[len] = 0;
+
+  *type = TYPE_SEQ;
+  if (p[len] == ',') {
+    switch (p[len + 1] & 0xdf) {
+    case 'S': *type = TYPE_SEQ; break;
+    case 'P': *type = TYPE_PRG; break;
+    case 'U': *type = TYPE_USR; break;
+    default:  return 0;
+    }
+    if (p[len + 2])
+      return 0;
+  }
+
+  /* the directory: up to and including a '/', without a ':' */
+  if (sep == NULL)
+    *spec = 0;
+  else if (*sep == '/')
+    sep[1] = 0;
+  else
+    *sep = 0;
+  return 1;
+}
+
+/**
+ * lp_mount - set up the slot of an LP device
+ * @spec : path of the LP line, at least three bytes after the start of
+ *         its buffer like for mount_slot
+ * @slot : partition slot
+ * @start: see mount_slot, MD_NO_SLOT for DRIVES.CFG (ASCII)
+ * @dev  : the LP device
+ *
+ * The directory must be a FAT directory. Returns 1 if successful,
+ * otherwise 0 with the error channel set.
+ */
+static uint8_t lp_mount(uint8_t *spec, uint8_t slot, uint8_t start, uint8_t dev) {
+  uint8_t name[CBM_NAME_LENGTH + 1], type;
+
+  if (!lp_split(spec, name, &type)) {
+    set_error(ERROR_SYNTAX_UNKNOWN);
+    return 0;
+  }
+  if (start == MD_NO_SLOT)
+    asc2pet(name);
+
+  if (!mount_slot(spec, slot, start))
+    return 0;
+  if (partition[slot].fop != &fatops) {
+    /* an image: the file must be on FAT */
+    image_unmount(slot);
+    partition[slot].fop = &fatops;
+    md_slot_imgroot &= (uint16_t)~(1U << slot);
+    set_error(ERROR_FILE_TYPE_MISMATCH);
+    return 0;
+  }
+
+  md_slot_dev[slot] = dev;
+  md_slot_drv[slot] = 1;
+  lp_configure(dev, name, type);
+  return 1;
+}
+
+/* An LP line of DRIVES.CFG, the device was made in the first pass */
+static uint8_t lp_apply(uint8_t *line, uint8_t slot) {
+  uint8_t addr, ofs, dev;
+
+  ofs = lp_head(line, &addr);
+  if (!ofs)
+    return 0;
+  dev = find_device(addr);
+  if (dev == MD_NO_DEVICE || !md_dev[dev].lp ||
+      find_slot(dev, 1) != MD_NO_SLOT)
+    return 0;
+  return lp_mount(line + ofs, slot, MD_NO_SLOT, dev);
+}
+#endif
 
 #ifdef CONFIG_MD_CONTAINERS
 /* ------------------------------------------------------------------------- */
@@ -833,6 +979,8 @@ static uint8_t apply_line(uint8_t *line, uint8_t slot) {
 
   /* devices were created in the first pass, drive 0 made them dual */
   dev = find_device(file_key(h.address));
+  if (dev != MD_NO_DEVICE && md_is_lp(dev))
+    return 0;
 #ifdef CONFIG_MD_CONTAINERS
   /* a container device has its partitions and nothing else */
   if (dev != MD_NO_DEVICE && h.drive == MD_CONTAINER) {
@@ -1193,6 +1341,7 @@ void md_store_address(void) {
 
 /* Reset to the legacy single drive state (the partition table aside) */
 static void md_reset(void) {
+  lp_forget();
   md_active = 0;
   md_cur    = 0;
   md_slots  = 0;
@@ -1281,11 +1430,24 @@ static void md_load(uint8_t prev_address) {
     pos = 0;
     while (md_slots < MD_MAX_SLOTS && read_line(&fh, &pos)) {
       if (pass) {
+#ifdef CONFIG_MD_LP
+        if (lp_head(command_buffer, &d))
+          md_slots += lp_apply(command_buffer, md_slots);
+        else
+#endif
         md_slots += apply_line(command_buffer, md_slots);
       } else if (parse_head(command_buffer, ustrlen(command_buffer), &h)) {
         d = get_device(h.address);
-        if (d != MD_NO_DEVICE && h.drive == 0)
+        if (d != MD_NO_DEVICE && h.drive == 0 && !md_is_lp(d))
           md_dev[d].dual = 1;
+#ifdef CONFIG_MD_LP
+      } else if (lp_head(command_buffer, &i) && i != device_address &&
+                 find_device(i) == MD_NO_DEVICE) {
+        /* the first line of an address decides what it is */
+        d = get_device(i);
+        if (d != MD_NO_DEVICE)
+          md_dev[d].lp = 1;
+#endif
       }
     }
 
@@ -1423,6 +1585,9 @@ static void set_cur(uint8_t dev, uint8_t slot) {
 static void close_slots(uint8_t dev, uint8_t slot) {
   uint8_t cur = md_cur, i;
 
+  if (md_is_lp(dev))
+    lp_close(dev);
+
   md_cur = dev;               // for FMB_CUR_DEVICE in both calls
   free_multiple_buffers(FMB_DEV_USER_CLEAN);
   for (i = 0; i < md_slots; i++) {
@@ -1445,6 +1610,8 @@ static void close_slots(uint8_t dev, uint8_t slot) {
  */
 uint8_t md_reinit(uint8_t req) {
   uint8_t i;
+
+  lp_close_all();             // the files of LP devices onto the card
 
   free_multiple_buffers(FMB_USER_CLEAN);
   for (i = 0; i < (md_active ? md_slots : md_volumes); i++)
@@ -1493,6 +1660,62 @@ static void to_multi(void) {
   md_layout_changed = 1;
 }
 
+#ifdef CONFIG_MD_LP
+/**
+ * xv_add_lp - XV+: add an LP device
+ * @spec: path after "LP=", PETSCII
+ * @addr: its bus address, which must be free
+ *
+ * Relative paths start in the current directory like for a drive.
+ */
+static void xv_add_lp(uint8_t *spec, uint8_t addr) {
+  uint8_t dev, slot, ok, was_single = !md_active;
+
+  if (addr == device_address || md_find(addr) != MD_NO_DEVICE) {
+    set_error(ERROR_SYNTAX_UNKNOWN);
+    return;
+  }
+
+  if (was_single)
+    to_multi();
+
+  for (dev = 0; dev < MD_MAX_DEVICES && md_dev[dev].address; dev++) ;
+  if (dev == MD_MAX_DEVICES)
+    goto nochannel;
+  memset(&md_dev[dev], 0, sizeof(md_device_t));   // still unused
+
+  for (slot = 0; slot < MD_MAX_SLOTS && md_slot_dev[slot] != MD_NO_DEVICE; slot++) ;
+  if (slot == MD_MAX_SLOTS)
+    goto nochannel;
+
+  md_active = 0;
+  ok = lp_mount(spec, slot, current_part, dev);
+  md_active = 1;
+  if (!ok)
+    goto undo;
+
+  md_dev[dev].address      = addr;
+  md_dev[dev].file_address = MD_FA_RUNTIME;
+  md_dev[dev].err_code     = ERROR_DOSVERSION;
+  md_dev[dev].cur_part     = slot;
+  md_dev[dev].lp           = 1;
+  if (slot >= md_slots)
+    md_slots = slot + 1;
+  set_error(ERROR_OK);
+  return;
+
+ nochannel:
+  set_error(ERROR_NO_CHANNEL);
+ undo:
+  if (was_single) {
+    /* back to the single drive, nothing else was changed */
+    md_reset();
+    max_part = md_volumes;
+    place_eefs();
+  }
+}
+#endif
+
 /**
  * xv_add - XV+: add a drive
  * @line: "<address>:<drive>=<path>" like a line of DRIVES.CFG, PETSCII
@@ -1507,11 +1730,20 @@ static void xv_add(uint8_t *line) {
   uint8_t   addr, dev, slot, i, ok, was_single = !md_active;
   uint8_t   newdev = MD_NO_DEVICE;
 
+#ifdef CONFIG_MD_LP
+  i = lp_head(line, &addr);
+  if (i) {
+    xv_add_lp(line + i, addr);
+    return;
+  }
+#endif
   if (!parse_head(line, ustrlen(line), &h))
     goto syntax;
 
   addr = h.address ? h.address : device_address;
   dev  = md_find(addr);
+  if (dev != MD_NO_DEVICE && md_is_lp(dev))
+    goto syntax;
 #ifdef CONFIG_MD_CONTAINERS
   /* a container makes a new device, which takes no other drives */
   if (dev != MD_NO_DEVICE &&

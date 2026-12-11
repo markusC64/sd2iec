@@ -691,6 +691,9 @@ Supported commands:
              70,NO CHANNEL if not all partitions can become drives.
     XV+!a:*=path The same, but with the partitions there are drives for,
              the others are left out.
+    XV+a:LP=path,t Set up an LP device a that records everything sent to
+             it in the file path, only with CONFIG_MD_LP (see "LP
+             devices" below). 30,SYNTAX ERROR if address a is in use.
     XV-a:d   Delete drive d of device a. Not for a container device.
     XV-a     Delete device a.
     XV-      Delete all devices, sd2iec is a single drive again.
@@ -1072,6 +1075,60 @@ partitions with their names from the table, and the system partition.
   HD can have up to 254 partitions, those numbered above 31 can only be
   left out with "!", see above.
 - RAMLink images of the larger RLXL type are not supported.
+
+LP devices
+----------
+With CONFIG_MD_LP=y (in addition to CONFIG_MULTIDRIVE=y; none of the
+configs/config-* files enables it) an address can be an LP device: like
+a printer or a plotter it only listens, and everything sent to it is
+appended to a file on the card. What a printer would have made of it is
+up to a program on a computer that knows that printer: sd2iec only
+records what happened on the bus.
+
+  4:LP = //PRINT/LOG,S          XV+4:LP=//PRINT/LOG,S
+
+The path is written like for a drive, followed by the name of the file
+and optionally its type: ,S (the default), ,P or ,U. The file is a
+normal file of that directory: it is created if it does not exist and
+appended to otherwise, it follows the XE mode like any file written
+with OPEN, and a drive can read it like any other file. It must be in a
+FAT directory, not in an image. The address must be one of 4..30 and
+not the own address of sd2iec; the first line of an address in
+DRIVES.CFG decides if it is a drive or an LP device.
+
+- The file is never changed automatically: everything goes into it,
+  also after CLOSE. A new file needs another XV+ (XV-4 first).
+- Two seconds after the last byte the data is written to the card, so
+  switching off afterwards loses nothing.
+- An LP device never talks and has no error channel. A write error
+  (card full, write protected) lights the error LED, the data of that
+  transfer is lost; the next one tries again.
+- It uses a drive of the pool and a buffer while it has data.
+- It works on the IEC and on the IEEE-488 bus.
+
+The file holds the bytes as sent, a 0x00 byte starts an event, the byte
+after it says which one:
+
+  00 00              a data byte 0x00
+  00 01 hh ll        pause of hhll seconds before what follows (at least
+                     one second, 65535: at least that long)
+  00 02 y m d h n s  date and time from the clock (y since 1900, m 1-12)
+                     at the start and after a pause, only with a clock
+  00 03              the file was opened again (power-on, card change)
+  00 05 C P R T v    start of a new file, v: format version (1)
+  00 60+n            the following bytes came on secondary address n
+  00 70              the following bytes came without secondary address
+  00 e0+n            CLOSE of secondary address n
+  00 f0+n            the following bytes came with OPEN of secondary
+                     address n (the "file name" of OPEN4,4,7,"...")
+
+Codes 06..0f, 40..5f, 71..7f and 80..df are reserved without further
+bytes, 10..3f are reserved with a length byte and that many bytes, so a
+reader can skip codes it does not know. On Linux, a magic(5) line makes
+file(1) recognize such a file:
+
+  0  string  \x00\x05CPRT  sd2iec LP recording
+  >6 byte    x             \b, version %d
 
 Changing addresses
 ------------------

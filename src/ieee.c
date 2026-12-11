@@ -63,6 +63,7 @@
 #include "eeprom-conf.h"
 #include "multidrive.h"
 #include "cmdlog.h"
+#include "lp.h"
 
 // -------------------------------------------------------------------------
 //  Global variables
@@ -608,6 +609,26 @@ void ieee488_ListenLoop(uint8_t action, uint8_t sa) {
 }
 
 
+#ifdef CONFIG_MD_LP
+// An LP device is listening (lp.c): everything goes into its file
+static bool lp_listening;
+
+static void lp_ListenLoop(uint8_t code) {
+  char c;
+
+  lp_listen(md_cur, code);
+  for (;;) {
+    uint8_t BusSignals = ieee488_RxByte(&c);
+    if (BusSignals == RX_ATN || BusSignals == RX_IFC)
+      return;
+    if (ieee488_CheckIFC())
+      return;
+    lp_byte(md_cur, (uint8_t)c);
+  }
+}
+#endif
+
+
 void ieee488_TalkLoop(uint8_t sa) {
   int  c;
   bool LastByte;
@@ -768,6 +789,9 @@ void ieee488_Untalk(void) {
 
 void ieee488_ProcessIFC(void) {
   ieee488_IFCreceived = false;
+#ifdef CONFIG_MD_LP
+  lp_listening = false;
+#endif
   uart_puts_P(PSTR("\r\nIFC\r\n"));
   free_multiple_buffers(FMB_USER_CLEAN);
   ieee488_Init();
@@ -811,6 +835,15 @@ void handle_ieee488(void) {
           ieee488_ATN()        ||         // ATN cycle aborted?
           ieee488_CheckIFC())             // interface clear?
       {
+#ifdef CONFIG_MD_LP
+         // LISTEN to an LP device without a secondary address: ATN goes
+         // high and the data follows right away. Checked in this branch,
+         // so ATN rising between two tests cannot release the bus instead.
+         if (lp_listening && !ieee488_ATN_received && ieee488_ATN()) {
+           lp_ListenLoop(LP_E_NOSA);
+           return;
+         }
+#endif
          // Bus Idle if we're neither listener nor talker - but not when a
          // new ATN cycle has started, its acknowledge must stay on the bus
          if (!ieee488_ListenActive && (ieee488_TalkingDevice == 0)) {
@@ -820,6 +853,16 @@ void handle_ieee488(void) {
       }
     }
 
+
+#ifdef CONFIG_MD_LP
+    // DAV low with ATN already high: the first data byte for an LP
+    // device without a secondary address, the controller was faster
+    // than the loop above
+    if (lp_listening && ieee488_ATN()) {
+      lp_ListenLoop(LP_E_NOSA);
+      return;
+    }
+#endif
 
     ieee488_SetNRFD(0);                   // Say not ready for data
     cmd = ieee488_Data();
@@ -846,10 +889,24 @@ void handle_ieee488(void) {
 
     uart_puthex(cmd); uart_putc(' ');
 
+#ifdef CONFIG_MD_LP
+    if (cmd == IEEE_UNLISTEN || cmd == IEEE_UNTALK ||
+        cmd3 == IEEE_LISTEN || cmd3 == IEEE_TALK)
+      lp_listening = false;
+#endif
+
     if (cmd == IEEE_UNLISTEN)             // UNLISTEN
       ieee488_Unlisten();
     else if (cmd == IEEE_UNTALK)          // UNTALK
       ieee488_Untalk();
+#ifdef CONFIG_MD_LP
+    else if (cmd3 == IEEE_LISTEN && md_lp_cmd(cmd)) {  // LISTEN, LP device
+      md_select(md_find(Device));
+      lp_listening = true;
+      ieee488_ListenActive  = false;
+      ieee488_TalkingDevice = 0;
+    }
+#endif
     else if (cmd3 == IEEE_LISTEN) {       // LISTEN
       if (md_is_address(Device)) {
         md_select(md_find(Device));
@@ -860,7 +917,7 @@ void handle_ieee488(void) {
         ieee488_TalkingDevice = 0;
       }
     } else if (cmd3 == IEEE_TALK) {       // TALK
-      if (md_is_address(Device)) {
+      if (md_is_drive_address(Device)) {  // an LP device never talks
         md_select(md_find(Device));
         uart_puts_P(PSTR("TLK\r\n"));
         ieee488_TalkingDevice = Device;
@@ -870,6 +927,11 @@ void handle_ieee488(void) {
       }
     } else if (cmd4 == IEEE_SECONDARY) {  // DATA
       while (!ieee488_ATN());             // Wait for ATN high
+#ifdef CONFIG_MD_LP
+      if (lp_listening) {
+        lp_ListenLoop(LP_E_DATA + sa);
+      } else
+#endif
       if (ieee488_ListenActive) {
         printf("DTA L %d\r\n", sa);
         ieee488_ListenLoop(LL_RECEIVE, sa);
@@ -878,6 +940,11 @@ void handle_ieee488(void) {
         ieee488_TalkLoop(sa);
       }
     } else if (cmd4 == IEEE_CLOSE) {      // CLOSE
+#ifdef CONFIG_MD_LP
+      if (lp_listening)
+        lp_closecmd(md_cur, sa);
+      else
+#endif
       if (ieee488_ListenActive) {
         cmdlog(CMDLOG_CLOSE, sa, NULL, 0);
         printf("CLO %d\r\n", sa);
@@ -897,6 +964,11 @@ void handle_ieee488(void) {
     } else if (cmd4 == IEEE_OPEN) {       // OPEN
       while (!ieee488_ATN())              // Wait for ATN high
         if (ieee488_CheckIFC()) return;
+#ifdef CONFIG_MD_LP
+      if (lp_listening) {
+        lp_ListenLoop(LP_E_OPEN + sa);    // the "file name" is data
+      } else
+#endif
       if (ieee488_ListenActive) {
         printf("OPN %d\r\n", sa);
         open_active = true;
@@ -950,6 +1022,7 @@ void ieee_mainloop(void) {
     // We are allowed to do here whatever we want for any time long
     // as long as the ATN interrupt stays enabled
     handle_card_changes();
+    lp_tick();
     handle_lcd();
     if (handle_buttons()) break; // switch to IEC bus?
   }
