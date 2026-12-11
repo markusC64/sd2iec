@@ -46,6 +46,7 @@
 #include "wrapops.h"
 #include "fileops.h"
 #include "multidrive.h"
+#include "cmdlog.h"
 
 /* ------------------------------------------------------------------------- */
 /*  global variables                                                         */
@@ -1010,6 +1011,8 @@ void file_open(uint8_t secondary) {
   buffer_t *buf;
   uint8_t i = 0;
   uint8_t recordlen = 0;
+
+  cmdlog(CMDLOG_OPEN, secondary, command_buffer, command_length);
 
   /* If the secondary is already in use, close the existing buffer */
   buf = find_buffer(secondary);

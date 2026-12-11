@@ -44,6 +44,7 @@
 #include "fastloader-ll.h"
 #include "fatops.h"
 #include "multidrive.h"
+#include "cmdlog.h"
 #include "flags.h"
 #include "fileops.h"
 #include "filesystem.h"
@@ -694,6 +695,7 @@ void iec_mainloop(void) {
         iec_data.secondary_address = cmd & 0x0f;
         /* 1571 handles close (0xe0-0xef) here, so we do that too. */
         if ((cmd & 0xf0) == 0xe0) {
+          cmdlog(CMDLOG_CLOSE, iec_data.secondary_address, NULL, 0);
           if (cmd == 0xef) {
             /* Close all buffers if sec. 15 is closed */
             if (free_multiple_buffers(FMB_DEV_USER_CLEAN)) {

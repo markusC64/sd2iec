@@ -50,6 +50,7 @@
 #include "display.h"
 #include "system.h"
 #include "multidrive.h"
+#include "cmdlog.h"
 
 /*
   Debug output:
@@ -736,6 +737,7 @@ void ieee_mainloop(void) {
           /* ----- if we reach this, we're LISTENer or TALKer ----- */
         } else if ((cmd & 0xf0) == 0xe0) {                  /* CLOSE */
           ieee_data.secondary_address = cmd & 0x0f;
+          cmdlog(CMDLOG_CLOSE, ieee_data.secondary_address, NULL, 0);
           uart_puts_p("CLOSE ");
           uart_puthex(ieee_data.secondary_address);
           uart_putcrlf();
