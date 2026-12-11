@@ -44,6 +44,7 @@
 #include "fastloader-ll.h"
 #include "fatops.h"
 #include "multidrive.h"
+#include "lp.h"
 #include "cmdlog.h"
 #include "flags.h"
 #include "fileops.h"
@@ -344,18 +345,33 @@ static uint8_t iec_putc(uint8_t data, const uint8_t with_eoi) {
  */
 static uint8_t iec_listen_handler(const uint8_t cmd) {
   int16_t c;
-  buffer_t *buf;
+  buffer_t *buf = NULL;
+  uint8_t lp = md_is_lp(md_cur);
 
   uart_putc('L');
 
-  buf = find_buffer(cmd & 0x0f);
+#ifdef CONFIG_MD_LP
+  if (lp) {
+    /* an LP device takes everything: the secondary address it came */
+    /* with, an OPEN or none at all (LISTEN directly followed by data) */
+    if ((cmd & 0xe0) == 0x20)
+      lp_listen(md_cur, LP_E_NOSA);
+    else if ((cmd & 0xf0) == 0xf0)
+      lp_listen(md_cur, LP_E_OPEN + (cmd & 0x0f));
+    else
+      lp_listen(md_cur, LP_E_DATA + (cmd & 0x0f));
+  } else
+#endif
+  {
+    buf = find_buffer(cmd & 0x0f);
 
-  /* Abort if there is no buffer or it's not open for writing */
-  /* and it isn't an OPEN command                             */
-  if ((buf == NULL || !buf->write) && (cmd & 0xf0) != 0xf0) {
-    uart_putc('c');
-    iec_data.bus_state = BUS_CLEANUP;
-    return 1;
+    /* Abort if there is no buffer or it's not open for writing */
+    /* and it isn't an OPEN command                             */
+    if ((buf == NULL || !buf->write) && (cmd & 0xf0) != 0xf0) {
+      uart_putc('c');
+      iec_data.bus_state = BUS_CLEANUP;
+      return 1;
+    }
   }
 
   while (1) {
@@ -378,6 +394,15 @@ static uint8_t iec_listen_handler(const uint8_t cmd) {
         c = iec_getc();
     }
     if (c < 0) return 1;
+
+#ifdef CONFIG_MD_LP
+    if (lp) {
+      lp_byte(md_cur, c);
+      continue;
+    }
+#else
+    (void)lp;
+#endif
 
     if ((cmd & 0x0f) == 0x0f || (cmd & 0xf0) == 0xf0) {
       if (command_length < CONFIG_COMMAND_BUFFER_SIZE)
@@ -616,6 +641,7 @@ void iec_mainloop(void) {
           reset_key(KEY_DISPLAY);
         }
         iec_idle_card_change();
+        lp_tick();
         system_sleep();
       }
 
@@ -674,7 +700,7 @@ void iec_mainloop(void) {
         md_select(md_find(cmd & 0x1f));
         iec_data.device_state = DEVICE_TALK;
         iec_data.bus_state = BUS_FORME;
-      } else if (md_bus_cmd(cmd, 0x20)) {             /* Listen */
+      } else if (md_bus_cmd(cmd, 0x20) || md_lp_cmd(cmd)) { /* Listen */
         md_select(md_find(cmd & 0x1f));
         iec_data.device_state = DEVICE_LISTEN;
         iec_data.bus_state = BUS_FORME;
@@ -694,6 +720,12 @@ void iec_mainloop(void) {
 
         iec_data.secondary_address = cmd & 0x0f;
         /* 1571 handles close (0xe0-0xef) here, so we do that too. */
+#ifdef CONFIG_MD_LP
+        if ((cmd & 0xf0) == 0xe0 && md_is_lp(md_cur)) {
+          lp_closecmd(md_cur, iec_data.secondary_address);
+          iec_data.bus_state = BUS_FORME;
+        } else
+#endif
         if ((cmd & 0xf0) == 0xe0) {
           cmdlog(CMDLOG_CLOSE, iec_data.secondary_address, NULL, 0);
           if (cmd == 0xef) {
