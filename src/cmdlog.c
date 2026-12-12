@@ -22,11 +22,16 @@
    FAT volume of the card, one line per entry:
 
      08/15 K 4D 2D 52 C5 E5 02  M-R...
+     08/15 A 30 30  00
      08/02 O 24  $
+     08/02 A 30 30 2C 20 4F 4B 2C 30 30 2C 30 30 0D  00, OK,00,00.
      08/02 C
 
    device address / secondary address, kind (K command, O open,
-   C close), the bytes in hex and as text (non-printable as '.').
+   A answer, C close), the bytes in hex and as text (non-printable as
+   '.'). The answer follows every logged command and OPEN: it is what
+   the error channel holds once the command is done, the status
+   message or, after M-R, the bytes read.
 
    The log pauses while a fastloader is active, it would ruin its
    timing: from the M-W that lets the firmware recognize the drive code
@@ -51,6 +56,8 @@
 #ifdef CONFIG_HAVE_IEC
 #  include "fastloader.h"
 #endif
+#include "buffers.h"
+#include "errormsg.h"
 #include "ff.h"
 #include "multidrive.h"
 #include "parser.h"
@@ -60,6 +67,7 @@
 static FIL     logfile;
 static uint8_t line[24];
 static uint8_t pos;
+static uint8_t answer_sa = 0xff; /* secondary of an entry waiting for its answer */
 
 static void flush(void) {
   UINT written;
@@ -87,18 +95,22 @@ static void put_dec2(uint8_t v) {
   put('0' + v % 10);
 }
 
-void cmdlog(uint8_t kind, uint8_t secondary, const uint8_t *data, uint8_t len) {
-  uint8_t i;
-  DWORD   dir;
-  FRESULT res;
-
+/* Non-zero if nothing may be logged now */
+static uint8_t log_off(void) {
   if (!(globalflagsInt & CMD_LOG_ON))
-    return;
+    return 1;
 
 #ifdef CONFIG_HAVE_IEC
   if (detected_loader != FL_NONE)
-    return;
+    return 1;
 #endif
+  return 0;
+}
+
+static void write_entry(uint8_t kind, uint8_t secondary, const uint8_t *data, uint8_t len) {
+  uint8_t i;
+  DWORD   dir;
+  FRESULT res;
 
   /* FatFs strips a leading '/' (_USE_CHDIR is 0) and then resolves the */
   /* name relative to curr_dir: point it to the root for the open only. */
@@ -133,4 +145,30 @@ void cmdlog(uint8_t kind, uint8_t secondary, const uint8_t *data, uint8_t len) {
   flush();
 
   f_close(&logfile);
+}
+
+void cmdlog(uint8_t kind, uint8_t secondary, const uint8_t *data, uint8_t len) {
+  if (log_off())
+    return;
+
+  if (kind != CMDLOG_CLOSE)
+    answer_sa = secondary;
+  write_entry(kind, secondary, data, len);
+}
+
+/* Called after a command or OPEN has been carried out: log what the */
+/* error channel holds now, which is what the host reads next. For  */
+/* M-R these are the bytes read, clamped to the size of the buffer. */
+void cmdlog_answer(void) {
+  uint8_t  sa = answer_sa;
+  uint16_t len;
+
+  answer_sa = 0xff;
+  if (sa == 0xff || log_off())
+    return;
+
+  len = buffers[ERRORBUFFER_IDX].lastused + 1;
+  if (len > sizeof(error_buffer))
+    len = sizeof(error_buffer);
+  write_entry(CMDLOG_ANSWER, sa, buffers[ERRORBUFFER_IDX].data, len);
 }

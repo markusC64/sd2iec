@@ -602,6 +602,7 @@ static void cmd_handler (void)
       datacrc = 0xffff;                     /* Filename in command buffer */
       file_open(ieee_data.secondary_address);
     }
+    cmdlog_answer();
     command_length = 0;
     ieee_data.ieeeflags &= (uint8_t) ~COMMAND_RECVD;
   } /* COMMAND_RECVD */

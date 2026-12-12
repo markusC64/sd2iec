@@ -860,6 +860,7 @@ void iec_mainloop(void) {
           datacrc = 0xffff;
           file_open(iec_data.secondary_address);
         }
+        cmdlog_answer();
         command_length = 0;
         iec_data.iecflags &= (uint8_t)~COMMAND_RECVD;
       }
