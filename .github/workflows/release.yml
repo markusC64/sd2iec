@@ -18,6 +18,7 @@ jobs:
          REV=$(git rev-parse --short HEAD | tr a-z A-Z)
          VER=94
          PLUS=+
+         echo "ver=1.0.0atentdead0-${VER}${PLUS}-$REV" >> $GITHUB_OUTPUT
          make CONFIG=configs/config-petSD+ PRERELEASE=ATENTDEAD0-${VER}${PLUS}-$REV
          mkdir bin
          cp obj-m1284p-petSD+/NODISKEMU.bin bin/sd2iec-1.0.0atentdead0-${VER}${PLUS}-$REV-petSD+.bin
