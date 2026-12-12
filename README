@@ -626,11 +626,13 @@ Supported commands:
              it is on, every command on the command channel, every
              OPEN with a file name and every CLOSE is appended to
              CMDLOG.TXT in the root directory of the card, one line
-             per entry, except while a fastloader runs. XK+ and XK-
-             appear in the log themselves and mark where a run starts
-             and ends. The log is always off after power-on, XW does
-             not save it. CMDLOG.TXT only grows, delete it from time
-             to time.
+             per entry, except while a fastloader runs. Each command
+             and OPEN is followed by an "A" line with what the error
+             channel holds afterwards, after M-R the bytes read. XK+
+             and XK- appear in the log themselves and mark where a run
+             starts and ends. The log is always off after power-on, XW
+             does not save it. CMDLOG.TXT only grows, delete it from
+             time to time.
 
   - XDdrv=val Configure drives.  On ATA-based units or units with multiple
              drive types, this command can be used to enable or reorder
