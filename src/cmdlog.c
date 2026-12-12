@@ -16,10 +16,10 @@
 
    cmdlog.c: Debug log of bus commands to a file on the card
 
-   With CONFIG_CMD_LOG=y every command on secondary address 15, every
-   OPEN with its file name and every CLOSE is appended to CMDLOG.TXT in
-   the root directory of the first FAT volume of the card, one line per
-   entry:
+   With CONFIG_CMD_LOG=y and the log switched on with XK+ every command
+   on secondary address 15, every OPEN with its file name and every
+   CLOSE is appended to CMDLOG.TXT in the root directory of the first
+   FAT volume of the card, one line per entry:
 
      08/15 K 4D 2D 52 C5 E5 02  M-R...
      08/02 O 24  $
@@ -33,6 +33,10 @@
    until the fastloader hands the bus back after its M-E. Everything
    before and after is logged, also commands sent between two runs of
    the same fastloader (e.g. M-R by GEOS outside its turbo).
+
+   The log is off at power-on. XK+ switches it on and is logged itself,
+   XK- is the last line before it is off again, so both mark where a
+   run starts and ends.
 
    The bus waits while the drive works on a command, so writing to the
    card costs only time, the protocol does not notice it. Delete the
@@ -51,6 +55,7 @@
 #include "multidrive.h"
 #include "parser.h"
 #include "cmdlog.h"
+#include "flags.h"
 
 static FIL     logfile;
 static uint8_t line[24];
@@ -86,6 +91,9 @@ void cmdlog(uint8_t kind, uint8_t secondary, const uint8_t *data, uint8_t len) {
   uint8_t i;
   DWORD   dir;
   FRESULT res;
+
+  if (!(globalflagsInt & CMD_LOG_ON))
+    return;
 
 #ifdef CONFIG_HAVE_IEC
   if (detected_loader != FL_NONE)

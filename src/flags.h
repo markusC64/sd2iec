@@ -41,6 +41,8 @@ extern uint8_t globalflagsInt;
 #define VC20MODE         (1<<0)
 #define AUTOSWAP_ACTIVE  (1<<2)
 #define SWAPLIST_ASCII   (1<<5)
+#define CMD_LOG_ON       (1<<1) /* XK+: bus commands go to CMDLOG.TXT, */
+                                /* off at power-on (CONFIG_CMD_LOG)    */
 
 /* permanent (EEPROM-saved) flags */
 /* 1<<1 was JIFFY_ENABLED */

@@ -2795,6 +2795,23 @@ static void parse_xcommand(void) {
     }
     break;
 
+#ifdef CONFIG_CMD_LOG
+  case 'K':
+    /* XK+/XK-: log bus commands to CMDLOG.TXT */
+    num = parse_bool();
+    if (num != 255) {
+      if (!num) {
+        globalflagsInt &= (uint8_t)~CMD_LOG_ON;
+      } else if (!(globalflagsInt & CMD_LOG_ON)) {
+        globalflagsInt |= CMD_LOG_ON;
+        /* XK+ itself marks where the log starts */
+        cmdlog(CMDLOG_COMMAND, 15, command_buffer, command_length);
+      }
+      set_error_ts(ERROR_STATUS,MD_CUR_ADDRESS,0);
+    }
+    break;
+#endif
+
   case '*':
     /* Post-* matching */
     num = parse_bool();
