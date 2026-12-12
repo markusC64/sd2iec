@@ -84,15 +84,22 @@ static void put_dec2(uint8_t v) {
 
 void cmdlog(uint8_t kind, uint8_t secondary, const uint8_t *data, uint8_t len) {
   uint8_t i;
+  DWORD   dir;
+  FRESULT res;
 
 #ifdef CONFIG_HAVE_IEC
   if (detected_loader != FL_NONE)
     return;
 #endif
 
-  /* An absolute path does not depend on (or change) curr_dir */
-  if (f_open(&fatvol[0], &logfile, (const UCHAR *)"/CMDLOG.TXT",
-             FA_WRITE | FA_OPEN_ALWAYS) != FR_OK)
+  /* FatFs strips a leading '/' (_USE_CHDIR is 0) and then resolves the */
+  /* name relative to curr_dir: point it to the root for the open only. */
+  dir = fatvol[0].curr_dir;
+  fatvol[0].curr_dir = 0;
+  res = f_open(&fatvol[0], &logfile, (const UCHAR *)"CMDLOG.TXT",
+               FA_WRITE | FA_OPEN_ALWAYS);
+  fatvol[0].curr_dir = dir;
+  if (res != FR_OK)
     return;
 
   f_lseek(&logfile, logfile.fsize);
