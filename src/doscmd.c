@@ -656,6 +656,8 @@ static void run_loader(uint16_t address) {
   if (detected_loader == FL_NONE)
     detected_loader = previous_loader;
 
+  cmdlog_loader_start(detected_loader, address, datacrc);
+
   /* Try to find a handler for loader */
   const struct fastloader_handler_s *ptr = fl_handler_table;
   uint8_t loader;
@@ -690,6 +692,8 @@ static void run_loader(uint16_t address) {
     }
     ptr++;
   }
+
+  cmdlog_loader_end();
 
 #ifdef CONFIG_CAPTURE_LOADERS
   if (handler == NULL && datacrc != 0xffff) {
