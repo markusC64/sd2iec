@@ -1549,6 +1549,32 @@ static uint8_t rom_key(const uint8_t *str) {
   return key;
 }
 
+/**
+ * ident_parse - parse an identity as written after XR=
+ * @str: the identity, "1541", "1581!", "FD4K", "VFAT!", "AUTO", ...
+ * @len: its length
+ *
+ * Returns the value for md_device_t.romsel (0 for AUTO), 0xff if it
+ * is no valid identity. Also used for the XR lines of DRIVES.CFG.
+ */
+uint8_t ident_parse(const uint8_t *str, uint8_t len) {
+  uint8_t key, sel;
+
+  if (len == 4 && !memcmp_P(str, PSTR("AUTO"), 4))
+    return 0;
+  if (len < 4 || len > 5 || (key = rom_key(str)) >= ROM_KEYS)
+    return 0xff;
+  sel = ROM_FORCED | key;
+  if (len == 5) {
+    if (str[4] != '!')
+      return 0xff;
+    sel |= ROM_HIDDEN;
+  }
+  if (key == ROM_FD4K)
+    sel |= ROM_HIDDEN;
+  return sel;
+}
+
 /* Non-zero if the current device has more than one partition */
 static uint8_t ident_choice(void) {
   uint8_t i, n = 0;
@@ -1648,21 +1674,9 @@ static void parse_xr(void) {
   }
 
   if (command_buffer[2] == '=') {
-    if (command_length == 7 && !memcmp_P(str, PSTR("AUTO"), 4)) {
-      *romsel_ptr() = 0;
-      return;
-    }
-    if (command_length < 7 || command_length > 8 ||
-        (key = rom_key(str)) >= ROM_KEYS)
+    sel = ident_parse(str, command_length - 3);
+    if (sel == 0xff)
       goto syntax;
-    sel = ROM_FORCED | key;
-    if (command_length == 8) {
-      if (str[4] != '!')
-        goto syntax;
-      sel |= ROM_HIDDEN;
-    }
-    if (key == ROM_FD4K)
-      sel |= ROM_HIDDEN;
     *romsel_ptr() = sel;
     return;
   }

@@ -50,6 +50,8 @@
 #  define MD_MAX_PART    MD_MAX_DRIVE
 #endif
 
+#define MD_IDENT_LINE    0xfd  /* drive number of an "XR" line          */
+
 /* The drives of all devices together get the partition table, except  */
 /* for the entry of the EEPROM file system. There are at most 16, so    */
 /* md_slot_imgroot fits into 16 bits.                                   */
