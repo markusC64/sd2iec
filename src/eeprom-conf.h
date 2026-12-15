@@ -30,6 +30,18 @@
 
 extern uint8_t rom_filename[ROM_NAME_LENGTH+1];
 
+#ifdef CONFIG_MD_IDENT
+/* Drive identities (XR<key>:name, XR=<key>): rom_filename is the one */
+/* of VFAT, the others are kept in rom_names.                        */
+#  define ROM_1541   0
+#  define ROM_1571   1
+#  define ROM_1581   2
+#  define ROM_FD4K   3
+#  define ROM_VFAT   4
+#  define ROM_KEYS   5
+extern uint8_t rom_names[ROM_KEYS-1][ROM_NAME_LENGTH+1];
+#endif
+
 void read_configuration(void);
 void write_configuration(void);
 
