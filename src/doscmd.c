@@ -170,6 +170,7 @@ static const PROGMEM struct fastloader_crc_s fl_crc_table[] = {
 # ifdef CONFIG_LOADER_WHEELS
   { 0xf140, FL_WHEELS_S1_64,     RXTX_WHEELS_1MHZ   }, // Wheels 64 stage 1
   { 0x737e, FL_WHEELS_S1_128,    RXTX_WHEELS_1MHZ   }, // Wheels 128 stage 1
+  { 0xd70a, FL_WHEELS_S1_64,     RXTX_WHEELS_2MHZ   }, // Wheels 64 4.4 TURBOBOOT 1581
   { 0x755a, FL_WHEELS_S2,        RXTX_WHEELS_1MHZ   }, // Wheels 64 1541 stage 2
   { 0x2920, FL_WHEELS_S2,        RXTX_WHEELS_1MHZ   }, // Wheels 128 1541 stage 2
   { 0x18e9, FL_WHEELS_S2,        RXTX_WHEELS_2MHZ   }, // Wheels 64 1571
