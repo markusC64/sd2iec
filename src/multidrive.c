@@ -1244,17 +1244,33 @@ static uint8_t ctr_delete(path_t *path, cbmdirent_t *dent) {
   return 255;
 }
 
-/* the header: the name of the system partition */
-static uint8_t ctr_getdisklabel(uint8_t part, uint8_t *label) {
-  label[CBM_NAME_LENGTH] = 0;
-  if (ctr_read_entry(part, 0, ops_scratch, CE_NAME + CBM_NAME_LENGTH))
+/* the header: the name of the system partition, 16 characters  */
+/* padded with spaces and not terminated - it goes straight into */
+/* the header line of the listing, the quote follows it          */
+static uint8_t ctr_getdirlabel(path_t *path, uint8_t *label) {
+  uint8_t i, c;
+
+  if (ctr_read_entry(path->part, 0, ops_scratch, CE_NAME + CBM_NAME_LENGTH))
     return 1;
-  memcpy(label, ops_scratch + CE_NAME, CBM_NAME_LENGTH);
+  for (i = 0; i < CBM_NAME_LENGTH; i++) {
+    c = ops_scratch[CE_NAME + i];
+    label[i] = (c == 0xa0) ? ' ' : c;
+  }
   return 0;
 }
 
-static uint8_t ctr_getdirlabel(path_t *path, uint8_t *label) {
-  return ctr_getdisklabel(path->part, label);
+/* the same, 0-terminated without the trailing spaces */
+static uint8_t ctr_getdisklabel(uint8_t part, uint8_t *label) {
+  path_t  path;
+  uint8_t *ptr = label + CBM_NAME_LENGTH;
+
+  path.part = part;
+  if (ctr_getdirlabel(&path, label))
+    return 1;
+  do
+    *ptr-- = 0;
+  while (ptr >= label && *ptr == ' ');
+  return 0;
 }
 
 static void ctr_format(path_t *path, uint8_t *name, uint8_t *id) {
