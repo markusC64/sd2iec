@@ -849,6 +849,17 @@ Drive identity (CONFIG_MD_IDENT):
                                non-emulated address returns zeros
     XR=AUTO                    automatic again
 
+  In DRIVES.CFG (see "Multiple drives" below) a line
+
+    10:XR = VFAT
+
+  sets the identity of a device each time the file is read, the same
+  values as after XR= are allowed. This is e.g. needed for a DNP that
+  is a drive of its own but should be used with the SD2IEC native
+  driver of GEOS MegaPatch: the automatic choice would make it a CMD
+  FD. XR= overrides the line until the file is read again, XR=AUTO
+  switches to the automatic choice, not back to the line.
+
   The X status shows R, "=" if forced, the identity and "!" if the
   detection is suppressed. The file names are shown by XR.
 
@@ -1075,6 +1086,11 @@ Rules:
   (CONFIG_COMMAND_BUFFER_SIZE) are ignored.
 - If a drive is listed twice, the first line counts. Lines of a CBM DOS
   2 device for drives above 1 are ignored.
+- With CONFIG_MD_IDENT a line "address:XR = identity" sets the drive
+  identity of the device, see "Drive identity" above. The first valid
+  XR line of a device counts, an invalid one is a comment. When XW
+  stores an address change, the XR line of the device gets the new
+  address like its drive lines.
 - Do not give the same disk image to two drives, writing to it from
   both drives corrupts it.
 

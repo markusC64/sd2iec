@@ -50,6 +50,7 @@ extern uint16_t datacrc;
 void parse_doscommand(void);
 #ifdef CONFIG_MD_IDENT
 uint8_t *ident_status(uint8_t *msg);
+uint8_t ident_parse(const uint8_t *str, uint8_t len);
 #endif
 void do_chdir(uint8_t *parsestr);
 uint8_t day_of_week(uint16_t y, uint8_t m, uint8_t d);
