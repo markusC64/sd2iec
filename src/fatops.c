@@ -1720,6 +1720,11 @@ uint8_t fat_chdir(path_t *path, cbmdirent_t *dent) {
 
       return 0;
     }
+#ifdef CONFIG_MD_CONTAINERS
+    /* XI3/XI4: a container, shown as the list of its partitions */
+    if (md_ctr_enterable(dent->pvt.fat.realname))
+      return md_ctr_enter(path, dent);
+#endif
   }
   return 0;
 }
@@ -2283,6 +2288,8 @@ uint8_t image_unmount(uint8_t part) {
 
   partition[part].fop = &fatops;
 #ifdef CONFIG_MD_CONTAINERS
+  if (part < MD_MAX_SLOTS)
+    md_ctr_mask &= ~(1U << part);
   if (owner != MD_NO_SLOT) {
     md_slot_owner[part] = MD_NO_SLOT;
     if (owner != part)
@@ -2313,6 +2320,11 @@ uint8_t image_chdir(path_t *path, cbmdirent_t *dent) {
     /* confined to: like going up in the root dir, a no-op       */
     if (md_root_locked(path->part))
       return 0;
+#ifdef CONFIG_MD_CONTAINERS
+    /* a partition of a container entered with CD: back to its list */
+    if (md_ctr_virtual(path->part))
+      return md_ctr_leave(path->part);
+#endif
     return image_unmount(path->part);
   }
   return 1;

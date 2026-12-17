@@ -102,6 +102,9 @@ uint8_t     md_slot_owner[CONFIG_MAX_PARTITIONS] =
               { [0 ... CONFIG_MAX_PARTITIONS - 1] = MD_NO_SLOT };
 md_base_t   md_slot_base[MD_MAX_SLOTS];
 uint16_t    md_slot_size[MD_MAX_SLOTS];
+uint16_t    md_ctr_mask;
+static uint16_t ctr_table[MD_MAX_SLOTS];  /* entered container: its table */
+static uint16_t ctr_unit1;                /* bit mask: units of 256 bytes  */
 #endif
 uint8_t     md_slots;
 uint8_t     md_volumes;
@@ -653,29 +656,41 @@ static const PROGMEM uint8_t dhd_sig[] = {
  * offset of the table in 256 byte blocks, 0 if the name has no container
  * extension or the file cannot hold the table.
  */
+uint8_t md_container_ext(uint8_t *name) {
+  uint8_t *ext = ustrrchr(name, '.');
+
+  if (ext == NULL)
+    return 0;
+  if (toupper(ext[1]) == 'D' && toupper(ext[3]) == 'M' && ext[4] == 0 &&
+      (ext[2] == '1' || ext[2] == '2' || ext[2] == '4'))
+    return ext[2];              // '1', '2', '4': D1M, D2M, D4M
+  if (toupper(ext[1]) == 'R' && toupper(ext[2]) == 'L' && ext[3] == 0)
+    return 'R';
+#ifdef CONFIG_MD_DHD
+  if (toupper(ext[1]) == 'D' && toupper(ext[2]) == 'H' &&
+      toupper(ext[3]) == 'D' && ext[4] == 0)
+    return 'H';
+#endif
+  return 0;
+}
+
 static uint16_t container_table(FIL *fil, uint8_t *name, uint8_t *unit,
                                 uint8_t *data) {
-  uint8_t  *ext = ustrrchr(name, '.');
+  uint8_t  kind = md_container_ext(name);
   uint32_t table, fsize = fil->fsize;
 
 #ifndef CONFIG_MD_DHD
   (void)data;
 #endif
 
-  if (ext == NULL)
-    return 0;
-
   *unit = 2;
-  if (toupper(ext[1]) == 'D' && toupper(ext[3]) == 'M' && ext[4] == 0 &&
-      (ext[2] == '1' || ext[2] == '2' || ext[2] == '4')) {
-    table = (ext[2] - '0') * 0xc8000UL + 0x800;
-  } else if (toupper(ext[1]) == 'R' && toupper(ext[2]) == 'L' && ext[3] == 0 &&
-             fsize >= 0x4000 && !(fsize & 0xff)) {
+  if (kind >= '1' && kind <= '4') {
+    table = (kind - '0') * 0xc8000UL + 0x800;
+  } else if (kind == 'R' && fsize >= 0x4000 && !(fsize & 0xff)) {
     *unit = 1;
     table = fsize - 0x800;
 #ifdef CONFIG_MD_DHD
-  } else if (toupper(ext[1]) == 'D' && toupper(ext[2]) == 'H' &&
-             toupper(ext[3]) == 'D' && ext[4] == 0) {
+  } else if (kind == 'H') {
     /* search the system area in the first 16 MB */
     UINT n;
 
@@ -697,6 +712,71 @@ static uint16_t container_table(FIL *fil, uint8_t *name, uint8_t *unit,
   if (table + 256 > fsize)
     return 0;
   return table >> 8;
+}
+
+/**
+ * ct_entry - check a partition table entry
+ * @e     : the 32 byte entry
+ * @unit  : unit of the table entries in 256 byte blocks
+ * @blocks: size of the container file in 256 byte blocks
+ * @pstart: receives the start of the partition in 256 byte blocks
+ * @pneed : receives the part of it its format uses, in 256 byte blocks
+ *
+ * Returns the type of a partition that can be a drive (1 native, 2
+ * 1541, 3 1571, 4 1581), 0 for the others (empty, CP/M, print buffer,
+ * system) and CT_INVALID if it does not lie in the file or has no room
+ * for its format.
+ */
+#define CT_INVALID 0xff
+
+static uint8_t ct_entry(const uint8_t *e, uint8_t unit, uint32_t blocks,
+                        md_base_t *pstart, uint16_t *pneed) {
+#ifdef CONFIG_MD_DHD
+  uint32_t start, size;         // in 256 byte blocks, beyond 16 MB
+  uint16_t need;
+#else
+  uint16_t start, size, need;   // in 256 byte blocks
+#endif
+
+  if (e[CE_TYPE] < CT_NATIVE || e[CE_TYPE] > 4)
+    return 0;
+
+#ifdef CONFIG_MD_DHD
+  start = (((uint32_t)e[CE_START] << 16) |
+           ((uint16_t)e[CE_START+1] << 8) | e[CE_START+2]) * unit;
+  size  = (((uint16_t)e[CE_SIZE] << 8) | e[CE_SIZE+1]) * (uint32_t)unit;
+#else
+  /* A start beyond 16 MB cannot be in md_slot_base. A size beyond */
+  /* is limited to 16 MB, no format uses more.                      */
+  if (e[CE_START])
+    return CT_INVALID;
+  start = ((uint16_t)e[CE_START+1] << 8) | e[CE_START+2];
+  size  = ((uint16_t)e[CE_SIZE] << 8) | e[CE_SIZE+1];
+  if (unit == 2) {
+    if (start & 0x8000)
+      return CT_INVALID;
+    start <<= 1;
+    size = (size & 0x8000) ? 0xffff : size << 1;
+  }
+#endif
+
+  /* the part of the partition its format uses */
+  switch (e[CE_TYPE]) {
+  case 2:  need =  683; break;
+  case 3:  need = 1366; break;
+  case 4:  need = 3200; break;
+  default:                      // native: whole tracks of 64 KB
+    need = size > 255 * 256U ? 255 * 256U : size & ~0xffU;
+    if (need == 0)
+      return CT_INVALID;
+    break;
+  }
+  if (need > size || (uint32_t)start + need > blocks)
+    return CT_INVALID;
+
+  *pstart = start;
+  *pneed  = need;
+  return e[CE_TYPE];
 }
 
 /**
@@ -722,12 +802,8 @@ static uint8_t scan_table(uint8_t owner, uint8_t dev, uint16_t table,
                           uint8_t unit, uint8_t *data, uint8_t force) {
   FIL      *fil   = &partition[owner].imagehandle;
   uint32_t blocks = fil->fsize >> 8;
-#ifdef CONFIG_MD_DHD
-  uint32_t start, size;         // in 256 byte blocks, beyond 16 MB
+  md_base_t start;
   uint16_t need;
-#else
-  uint16_t start, size, need;   // in 256 byte blocks
-#endif
   uint8_t  count = 0, k, i, num, slot = owner;
   uint8_t  *e;
   UINT     n;
@@ -756,37 +832,7 @@ static uint8_t scan_table(uint8_t owner, uint8_t dev, uint16_t table,
         return 0;
       }
 
-#ifdef CONFIG_MD_DHD
-      start = (((uint32_t)e[CE_START] << 16) |
-               ((uint16_t)e[CE_START+1] << 8) | e[CE_START+2]) * unit;
-      size  = (((uint16_t)e[CE_SIZE] << 8) | e[CE_SIZE+1]) * (uint32_t)unit;
-#else
-      /* A start beyond 16 MB cannot be in md_slot_base. A size beyond */
-      /* is limited to 16 MB, no format uses more.                      */
-      if (e[CE_START])
-        goto invalid;
-      start = ((uint16_t)e[CE_START+1] << 8) | e[CE_START+2];
-      size  = ((uint16_t)e[CE_SIZE] << 8) | e[CE_SIZE+1];
-      if (unit == 2) {
-        if (start & 0x8000)
-          goto invalid;
-        start <<= 1;
-        size = (size & 0x8000) ? 0xffff : size << 1;
-      }
-#endif
-
-      /* the part of the partition its format uses */
-      switch (e[CE_TYPE]) {
-      case 2:  need =  683; break;
-      case 3:  need = 1366; break;
-      case 4:  need = 3200; break;
-      default:                  // native: whole tracks of 64 KB
-        need = size > 255 * 256U ? 255 * 256U : size & ~0xffU;
-        if (need == 0)
-          goto invalid;
-        break;
-      }
-      if (need > size || (uint32_t)start + need > blocks)
+      if (ct_entry(e, unit, blocks, &start, &need) == CT_INVALID)
         goto invalid;
 
       if (dev == MD_NO_DEVICE) {
@@ -989,6 +1035,306 @@ uint8_t md_table_name(uint8_t part, uint8_t num, uint8_t *name) {
     name[i] = 0;
   return 0;
 }
+
+/* ------------------------------------------------------------------------- */
+/*  XI3/XI4: a container entered with CD                                     */
+/* ------------------------------------------------------------------------- */
+
+/* With XI3 or XI4 CD enters a container file like an image. It shows   */
+/* its partitions of the types 1541, 1571, 1581 and native as entries   */
+/* "<number> <name>.<D64|D71|D81|DNP>" (PRG with XI3, DIR with XI4).    */
+/* CD into one of them enters that partition like an image file on the  */
+/* same slot: the container stays open in the image handle of the slot, */
+/* the slot is the owner of itself with the start and size of the       */
+/* partition. Left arrow returns to the list, from there to the FAT     */
+/* directory. CP, G-P and the partition table of $2A00 still refer to   */
+/* the drives of the device, not to the partitions of the container.    */
+
+extern const PROGMEM fileops_t ctrops;
+
+static const PROGMEM uint8_t ctr_ext[4][3] = {
+  { 'D', 'N', 'P' }, { 'D', '6', '4' }, { 'D', '7', '1' }, { 'D', '8', '1' }
+};
+
+uint8_t md_ctr_enterable(uint8_t *name) {
+  return image_as_dir >= IMAGE_DIR_CTR && md_container_ext(name);
+}
+
+/* Read entry num of the table of the container entered on part */
+static uint8_t ctr_read_entry(uint8_t part, uint16_t num, uint8_t *e,
+                              uint8_t len) {
+  FIL     *fil = &partition[part].imagehandle;
+  FRESULT res;
+  UINT    n;
+
+  res = f_lseek(fil, ((uint32_t)ctr_table[part] << 8) + num * 32);
+  if (res == FR_OK)
+    res = f_read(fil, e, len, &n);
+  if (res == FR_OK && n != len)
+    res = FR_RW_ERROR;
+  if (res != FR_OK) {
+    parse_error(res, 1);
+    return 1;
+  }
+  return 0;
+}
+
+static uint8_t ctr_unit(uint8_t part) {
+  return (ctr_unit1 & (1U << part)) ? 1 : 2;
+}
+
+uint8_t md_ctr_enter(path_t *path, cbmdirent_t *dent) {
+  uint8_t  part = path->part, unit;
+  uint16_t table;
+  FIL      *fil = &partition[part].imagehandle;
+  FRESULT  res;
+
+  /* only a slot of the card, the slot is the owner of the partitions */
+  if (part >= MD_MAX_SLOTS) {
+    set_error(ERROR_SYNTAX_UNABLE);
+    return 1;
+  }
+
+  free_multiple_buffers(FMB_DEV_USER_CLEAN);
+  res = f_open(part_fatfs(part), fil, dent->pvt.fat.realname,
+               FA_OPEN_EXISTING | FA_READ | FA_WRITE);
+  if (res == FR_DENIED || res == FR_WRITE_PROTECTED)
+    res = f_open(part_fatfs(part), fil, dent->pvt.fat.realname,
+                 FA_OPEN_EXISTING | FA_READ);
+  if (res != FR_OK) {
+    parse_error(res, 1);
+    return 1;
+  }
+
+  table = container_table(fil, dent->pvt.fat.realname, &unit, ops_scratch);
+  ctr_table[part] = table;
+  if (table == 0 || ctr_read_entry(part, 0, ops_scratch, 32) ||
+      ops_scratch[CE_TYPE] != CT_SYSTEM) {
+    f_close(fil);
+    set_error(ERROR_IMAGE_INVALID);
+    return 1;
+  }
+
+  if (unit == 1)
+    ctr_unit1 |= 1U << part;
+  else
+    ctr_unit1 &= ~(1U << part);
+  md_ctr_mask |= 1U << part;
+  partition[part].fop = &ctrops;
+  return 0;
+}
+
+/* Back from a partition to the list of the container */
+uint8_t md_ctr_leave(uint8_t part) {
+  free_multiple_buffers(FMB_DEV_USER_CLEAN);
+  if (partition[part].fop == &d64ops)
+    d64_unmount(part);
+  md_slot_owner[part] = MD_NO_SLOT;
+  partition[part].fop = &ctrops;
+  return 0;
+}
+
+static uint8_t ctr_opendir(dh_t *dh, path_t *path) {
+  dh->part    = path->part;
+  dh->dir.ctr = 1;              // 0 is the system partition
+  return 0;
+}
+
+static int8_t ctr_readdir(dh_t *dh, cbmdirent_t *dent) {
+  uint8_t   part   = dh->part;
+  uint32_t  blocks = partition[part].imagehandle.fsize >> 8;
+  uint8_t   *e     = ops_scratch;
+  uint8_t   *p, type, i, max;
+  uint16_t  num, k, need;
+  md_base_t start;
+
+  while ((num = dh->dir.ctr) < CT_MAX_BLOCKS * 8) {
+    k = num / 8;
+    if ((uint32_t)ctr_table[part] + k >= blocks)
+      break;
+    if ((num & 7) == 0) {
+      /* a further table block only if the previous one links to it */
+      if (ctr_read_entry(part, num - 8, e, 1))
+        return 1;
+      if (e[0] == 0)
+        break;
+    }
+    dh->dir.ctr++;
+
+    if (ctr_read_entry(part, num, e, 32))
+      return 1;
+    type = ct_entry(e, ctr_unit(part), blocks, &start, &need);
+    if (type == 0 || type == CT_INVALID)
+      continue;
+
+    /* "<number> <name>.<ext>", the name cut to fit */
+    memset(dent, 0, sizeof(cbmdirent_t));
+    p = dent->name;
+    if (num >= 100)
+      *p++ = '0' + num / 100;
+    if (num >= 10)
+      *p++ = '0' + (num / 10) % 10;
+    *p++ = '0' + num % 10;
+    *p++ = ' ';
+    max = CBM_NAME_LENGTH - 4 - (p - dent->name);
+    for (i = 0; i < max && e[CE_NAME + i] != 0xa0 && e[CE_NAME + i]; i++)
+      *p++ = e[CE_NAME + i];
+    *p++ = '.';
+    memcpy_P(p, ctr_ext[type - 1], 3);
+
+    dent->typeflags   = (image_as_dir == IMAGE_DIR_ALL) ? TYPE_DIR : TYPE_PRG;
+    dent->blocksize   = need;
+    dent->remainder   = 0xff;
+    dent->date.year   = 82;
+    dent->date.month  = 8;
+    dent->date.day    = 31;
+    dent->opstype     = OPSTYPE_CTR;
+    dent->pvt.ctr.num = num;
+    return 0;
+  }
+  return -1;
+}
+
+static uint8_t ctr_chdir(path_t *path, cbmdirent_t *dent) {
+  uint8_t   part = path->part, type;
+  uint16_t  need;
+  md_base_t start;
+  uint8_t   dnp[] = ".DNP";     // as in scan_table
+
+  if (dent == NULL || dent->name[0] == 0) {
+    /* left arrow: back to the FAT directory, "//": to its root */
+    free_multiple_buffers(FMB_DEV_USER_CLEAN);
+    md_ctr_mask &= ~(1U << part);
+    partition[part].fop = &fatops;
+    if (dent != NULL)
+      path->dir.fat = md_root_cluster(part);
+    if (f_close(&partition[part].imagehandle) != FR_OK) {
+      set_error(ERROR_IMAGE_INVALID);
+      return 1;
+    }
+    return 0;
+  }
+
+  if (dent->opstype != OPSTYPE_CTR ||
+      ctr_read_entry(part, dent->pvt.ctr.num, ops_scratch, 32))
+    return 1;
+  type = ct_entry(ops_scratch, ctr_unit(part),
+                  partition[part].imagehandle.fsize >> 8, &start, &need);
+  if (type == 0 || type == CT_INVALID) {
+    set_error(ERROR_IMAGE_INVALID);
+    return 1;
+  }
+
+  free_multiple_buffers(FMB_DEV_USER_CLEAN);
+  md_slot_owner[part] = part;
+  md_slot_base[part]  = start;
+  md_slot_size[part]  = need;
+  if (d64_mount(path, dnp)) {
+    md_slot_owner[part] = MD_NO_SLOT;
+    return 1;
+  }
+  partition[part].fop = &d64ops;
+  return 0;
+}
+
+/* The list of partitions cannot be changed, files cannot be opened */
+static void ctr_unable(void) {
+  set_error(ERROR_SYNTAX_UNABLE);
+}
+
+static void ctr_open_read(path_t *path, cbmdirent_t *dent, buffer_t *buf,
+                          uint8_t flags) {
+  (void)path; (void)dent; (void)buf; (void)flags;
+  ctr_unable();
+}
+
+static void ctr_open_write(path_t *path, cbmdirent_t *dent, uint8_t type,
+                           buffer_t *buf, uint8_t append) {
+  (void)path; (void)dent; (void)type; (void)buf; (void)append;
+  ctr_unable();
+}
+
+static void ctr_open_rel(path_t *path, cbmdirent_t *dent, buffer_t *buf,
+                         uint8_t length, uint8_t mode) {
+  (void)path; (void)dent; (void)buf; (void)length; (void)mode;
+  ctr_unable();
+}
+
+static uint8_t ctr_delete(path_t *path, cbmdirent_t *dent) {
+  (void)path; (void)dent;
+  ctr_unable();
+  return 255;
+}
+
+/* the header: the name of the system partition */
+static uint8_t ctr_getdisklabel(uint8_t part, uint8_t *label) {
+  label[CBM_NAME_LENGTH] = 0;
+  if (ctr_read_entry(part, 0, ops_scratch, CE_NAME + CBM_NAME_LENGTH))
+    return 1;
+  memcpy(label, ops_scratch + CE_NAME, CBM_NAME_LENGTH);
+  return 0;
+}
+
+static uint8_t ctr_getdirlabel(path_t *path, uint8_t *label) {
+  return ctr_getdisklabel(path->part, label);
+}
+
+static void ctr_format(path_t *path, uint8_t *name, uint8_t *id) {
+  (void)path; (void)name; (void)id;
+  ctr_unable();
+}
+
+static void ctr_rename(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
+  (void)path; (void)dent; (void)newname;
+  ctr_unable();
+}
+
+static void ctr_set_attrib(path_t *path, cbmdirent_t *dent, uint8_t attr) {
+  (void)path; (void)dent; (void)attr;
+  ctr_unable();
+}
+
+static void ctr_set_headername(path_t *path, uint8_t *newname, uint8_t *newid) {
+  (void)path; (void)newname; (void)newid;
+  ctr_unable();
+}
+
+#ifndef CONFIG_DISABLE_EC_AND_ET
+static void ctr_change_type(path_t *path, cbmdirent_t *dent, uint8_t newtype) {
+  (void)path; (void)dent; (void)newtype;
+  ctr_unable();
+}
+
+static void ctr_convert(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
+  (void)path; (void)dent; (void)newname;
+  ctr_unable();
+}
+#endif
+
+const PROGMEM fileops_t ctrops = {
+  ctr_open_read,
+  ctr_open_write,
+  ctr_open_rel,
+  ctr_delete,
+  ctr_getdisklabel,
+  ctr_getdirlabel,
+  fat_getid,
+  fat_freeblocks,
+  fat_read_sector,
+  fat_write_sector,
+  ctr_format,
+  ctr_opendir,
+  ctr_readdir,
+  image_mkdir,
+  ctr_chdir,
+  ctr_rename,
+  ctr_set_attrib,
+  ctr_set_headername,
+#ifndef CONFIG_DISABLE_EC_AND_ET
+  ctr_change_type,
+  ctr_convert
+#endif
+};
 #endif
 
 /**
@@ -1514,6 +1860,7 @@ static void md_reset(void) {
   memset(md_slot_dev, MD_NO_DEVICE, sizeof(md_slot_dev));
 #ifdef CONFIG_MD_CONTAINERS
   memset(md_slot_owner, MD_NO_SLOT, sizeof(md_slot_owner));
+  md_ctr_mask = 0;
 #endif
 }
 

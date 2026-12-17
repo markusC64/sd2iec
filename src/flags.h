@@ -71,5 +71,12 @@ extern uint8_t image_as_dir;
 #define IMAGE_DIR_NORMAL 0
 #define IMAGE_DIR_DIR    1
 #define IMAGE_DIR_BOTH   2
+#define IMAGE_DIR_CTR    3    /* containers as directories, CD enters them */
+#define IMAGE_DIR_ALL    4    /* as IMAGE_DIR_DIR, and containers too      */
+#ifdef CONFIG_MD_CONTAINERS
+#  define IMAGE_DIR_MAX  IMAGE_DIR_ALL
+#else
+#  define IMAGE_DIR_MAX  IMAGE_DIR_BOTH
+#endif
 
 #endif

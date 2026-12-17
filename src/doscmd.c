@@ -1609,7 +1609,7 @@ static uint8_t ident_current(void) {
   default:           return ROM_VFAT;
   }
 
-  if (md_root_locked(part) || md_in_container(part)) {
+  if (md_root_locked(part) || md_ctr_drive(part)) {
     if (ident_choice())
       key = ROM_FD4K;
     return key | ROM_HIDDEN;
@@ -3126,7 +3126,7 @@ static void parse_xcommand(void) {
     /* image-as-directory mode */
     str = command_buffer + 2;
     num = parse_number(&str);
-    if (num <= 2) {
+    if (num <= IMAGE_DIR_MAX) {
       image_as_dir = num;
     } else {
       set_error(ERROR_SYNTAX_UNKNOWN);
