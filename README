@@ -722,6 +722,11 @@ Supported commands:
              first, the drives set up by command are gone. Results in
              62,FILE NOT FOUND without DRIVES.CFG and in 30,SYNTAX ERROR
              if it has no usable drive, sd2iec is a single drive then.
+    XVL:name The same with another file in the root directory of the
+             first partition of the card instead of DRIVES.CFG (at most
+             16 characters), e.g. XVL:GEOS.CFG. It counts until the next
+             card change or power-on, then DRIVES.CFG is read again. XW
+             never writes into such a file.
     XVA+/XVA- Enable/disable reading DRIVES.CFG at power-on and after a
              card change. This flag can be saved in the EEPROM using XW,
              the default value is enabled (+). The extended status shows
@@ -1089,8 +1094,8 @@ Rules:
 - With CONFIG_MD_IDENT a line "address:XR = identity" sets the drive
   identity of the device, see "Drive identity" above. The first valid
   XR line of a device counts, an invalid one is a comment. When XW
-  stores an address change, the XR line of the device gets the new
-  address like its drive lines.
+  stores an address change (see below), the XR line of the device gets
+  the new address like its drive lines.
 - Do not give the same disk image to two drives, writing to it from
   both drives corrupts it.
 
@@ -1247,7 +1252,10 @@ field of the lines of that device changes, everything else stays as it
 is. The file is written to DRIVES.TMP first and then renamed. If another
 device in the file has the new address, nothing is written (30,SYNTAX
 ERROR). With XVA- XW never touches DRIVES.CFG, and devices set up by XV+
-are never written into it.
+are never written into it, nor are the devices of a file read with
+XVL:name. Firmware built with CONFIG_MD_NO_ADDR_STORE=y never writes
+DRIVES.CFG on XW: the address is part of the configuration of the
+software anyway (GEOS, C64 OS), so it is changed in the file by hand.
 
 LCD menu
 --------

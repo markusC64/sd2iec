@@ -146,7 +146,11 @@ void md_select(uint8_t idx);
 uint8_t md_set_address(uint8_t addr);
 
 /* XW: store an address change of the current device in DRIVES.CFG */
+#ifdef CONFIG_MD_NO_ADDR_STORE
+#  define md_store_address() do {} while (0)
+#else
 void md_store_address(void);
+#endif
 
 /* XV commands: drives without DRIVES.CFG, reading it on/off */
 void md_xcommand(void);
@@ -180,6 +184,12 @@ typedef struct {
   uint8_t flags;         /* MDE_*                                     */
   uint8_t *path;         /* ASCII path, needed for new and MDE_NEW*   */
 } md_edit_t;
+
+/* md_edit_save is used by the "Configure drives" menu (always built */
+/* here) and by XW                                                    */
+#define MD_EDIT_SAVE
+
+#define MD_CFG_NAME_MAX  16    /* longest file name for XVL:name       */
 
 /* Read the drive lines of DRIVES.CFG into tab, whose path pointers must */
 /* point to MD_PATH_MAX bytes each. Returns the number of lines read,    */

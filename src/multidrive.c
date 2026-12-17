@@ -62,9 +62,10 @@
      10:XR = VFAT
 
    The XV commands set up drives without the file (XV+, XV-), read it
-   on request (XVL) and switch reading it at power-on and card change
-   on or off (XVA+/-, saved by XW). A card change always discards the
-   drives set up by command.
+   on request (XVL, or another file with XVL:name until the next card
+   change) and switch reading it at power-on and card change on or off
+   (XVA+/-, saved by XW). A card change always discards the drives set
+   up by command.
 
 */
 
@@ -109,6 +110,8 @@ uint8_t     md_drive_given;
 static uint8_t md_merge_own;    /* lines with device_address go to device 0 */
 static uint8_t md_implicit;     /* device made from the single drive by XV+ */
 static uint8_t load_req;        /* md_load: MD_LOAD_*                       */
+static uint8_t *load_name;      /* md_load: XVL:name instead of DRIVES.CFG  */
+static uint8_t md_other_cfg;    /* the drives come from such a file         */
 
 static uint8_t first_drive(uint8_t dev);
 
@@ -1189,6 +1192,7 @@ uint8_t md_edit_load(md_edit_t *tab, uint8_t max, uint8_t *exists) {
   return count;
 }
 
+#ifdef MD_EDIT_SAVE
 /* write to a file, a short write means the card is full */
 static FRESULT put(FIL *out, const void *data, UINT len) {
   UINT    done;
@@ -1402,7 +1406,9 @@ uint8_t md_edit_save(md_edit_t *tab, uint8_t count, uint8_t create) {
   }
   return 0;
 }
+#endif
 
+#ifndef CONFIG_MD_NO_ADDR_STORE
 /**
  * md_store_address - store an address change of the current device
  *
@@ -1419,9 +1425,11 @@ void md_store_address(void) {
   md_edit_t   e;
   uint8_t     i;
 
-  /* XVA-: DRIVES.CFG is not in use, devices of XV+ are not in it */
+  /* XVA-: DRIVES.CFG is not in use, devices of XV+ are not in it, */
+  /* and a file read with XVL:name is never written                 */
   if (!md_active || !dev->file_address || dev->address == dev->file_address ||
-      dev->file_address == MD_FA_RUNTIME || (globalflags & MD_NOAUTO))
+      dev->file_address == MD_FA_RUNTIME || (globalflags & MD_NOAUTO) ||
+      md_other_cfg)
     return;
 
   for (i = 0; i < MD_MAX_DEVICES; i++) {
@@ -1442,6 +1450,7 @@ void md_store_address(void) {
   if (md_edit_save(&e, 1, 0) == 0)
     dev->file_address = dev->address;
 }
+#endif
 
 /* Reset to the legacy single drive state (the partition table aside) */
 static void md_reset(void) {
@@ -1491,11 +1500,18 @@ static void md_load(uint8_t prev_address) {
 #ifdef CONFIG_MD_IDENT
   uint8_t  ident_done = 0;
 #endif
-  uint8_t  name[] = MD_CONFIG_FILE;
+  uint8_t  name[MD_CFG_NAME_MAX + 1];
   buffer_t *save;
   md_head_t h;
 
   md_reset();
+  md_other_cfg = 0;
+
+  /* XVL:name points into the command buffer, which is used below */
+  if (load_name)
+    ustrcpy(name, load_name);
+  else
+    memcpy_P(name, PSTR(MD_CONFIG_FILE), sizeof(MD_CONFIG_FILE));
 
   /* fatops_init mounted the FAT volumes as partitions 1..max_part */
   md_volumes = max_part;
@@ -1513,11 +1529,14 @@ static void md_load(uint8_t prev_address) {
     /* md_edit_save was interrupted between deleting the old file */
     /* and renaming the new one, which was complete at that point    */
     uint8_t tmpname[] = MD_TEMP_FILE;
+    if (load_name)
+      return;
     res = f_open(part_fatfs(0), &fh, tmpname, FA_READ | FA_OPEN_EXISTING);
     if (res != FR_OK)
       return;
   }
   load_req = MD_LOAD_AUTO;
+  md_other_cfg = (load_name != NULL);
 
   saved_error  = current_error;
   saved_track  = current_error_track;
@@ -2019,6 +2038,7 @@ static void xv_delete(uint8_t addr, uint8_t drive) {
  *   XV-a         delete device a
  *   XV-          delete all devices: single drive
  *   XVL          read DRIVES.CFG now
+ *   XVL:name     read another file instead, until the next card change
  *   XVA+/XVA-    read DRIVES.CFG at power-on and card change (XW)
  *
  * Address 0 is the own address of the SD2IEC.
@@ -2054,9 +2074,15 @@ void md_xcommand(void) {
     return;
 
   case 'L':
-    if (*str)
-      break;
-    if (md_reinit(MD_LOAD_FORCE))
+    if (*str) {
+      /* XVL:name, in the root directory of the first partition */
+      if (*str != ':' || !str[1] || ustrlen(str + 1) > MD_CFG_NAME_MAX)
+        break;
+      load_name = str + 1;
+    }
+    drive = md_reinit(MD_LOAD_FORCE);
+    load_name = NULL;
+    if (drive)
       set_error(ERROR_FILE_NOT_FOUND);
     else
       set_error(md_active ? ERROR_OK : ERROR_SYNTAX_UNKNOWN);
