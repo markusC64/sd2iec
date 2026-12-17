@@ -1407,6 +1407,7 @@ Note: Using sd2iec without an external crystal or similiar precise
   ------
   Wheels can be booted from any disk image type it supports. The correct
   rom emulation file (XR) MUST be set, especially for CMD HD emulation.
+  The TURBOBOOT of Wheels 64 4.4 on a 1581 disk ("Turbo81") is supported.
 
   Do not use the disk change feature to change disk images when HD emulation
   is in use - Wheels does not check for disk changes on that drive!
