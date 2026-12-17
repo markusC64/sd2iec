@@ -28,13 +28,18 @@
 #define CMDLOG_OPEN    'O'   /* OPEN with file name             */
 #define CMDLOG_CLOSE   'C'   /* CLOSE                           */
 #define CMDLOG_ANSWER  'A'   /* error channel after K or O      */
+#define CMDLOG_LOADER  'L'   /* fastloader started by a command */
 
 #ifdef CONFIG_CMD_LOG
 void cmdlog(uint8_t kind, uint8_t secondary, const uint8_t *data, uint8_t len);
 void cmdlog_answer(void);
+void cmdlog_loader_start(uint8_t loader, uint16_t address, uint16_t crc);
+void cmdlog_loader_end(void);
 #else
 #  define cmdlog(kind, secondary, data, len) do {} while (0)
 #  define cmdlog_answer() do {} while (0)
+#  define cmdlog_loader_start(loader, address, crc) do {} while (0)
+#  define cmdlog_loader_end() do {} while (0)
 #endif
 
 #endif
