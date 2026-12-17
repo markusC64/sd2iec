@@ -38,6 +38,9 @@
 #include "lcd.h"
 
 uint8_t rom_filename[ROM_NAME_LENGTH+1];
+#ifdef CONFIG_MD_IDENT
+uint8_t rom_names[ROM_KEYS-1][ROM_NAME_LENGTH+1];
+#endif
 
 /**
  * struct storedconfig - in-eeprom data structure
@@ -52,9 +55,11 @@ uint8_t rom_filename[ROM_NAME_LENGTH+1];
  * @drvflags0  : 16 bits of drv mappings, organized as 4 nybbles.
  * @drvflags1  : 16 bits of drv mappings, organized as 4 nybbles.
  * @imagedirs  : Disk images-as-directory mode
- * @romname    : M-R rom emulation file name (zero-padded, but not terminated)
+ * @romname    : M-R rom emulation file name (zero-padded, but not terminated),
+ *               with CONFIG_MD_IDENT the one of identity VFAT
  * @active_bus : IEC or IEEE488
  * @menu_system_enabled : control LCD menu with buttons / buttons set device addr
+ * @romnames   : CONFIG_MD_IDENT only: the files of 1541, 1571, 1581, FD4K
  *
  * This is the data structure for the contents of the EEPROM.
  *
@@ -78,6 +83,9 @@ static EEMEM struct {
   uint8_t  menu_system_enabled;
   uint8_t  lcd_contrast;
   uint8_t  lcd_brightness;
+#ifdef CONFIG_MD_IDENT
+  uint8_t  romnames[ROM_KEYS-1][ROM_NAME_LENGTH];
+#endif
 } __attribute__((packed)) storedconfig;
 
 
@@ -126,6 +134,9 @@ void read_configuration(void) {
   file_extension_mode  = 0;                    /* Never write x00 format files */
   set_drive_config(get_default_driveconfig()); /* Set the default drive configuration */
   memset(rom_filename, 0, sizeof(rom_filename));
+#ifdef CONFIG_MD_IDENT
+  memset(rom_names, 0, sizeof(rom_names));
+#endif
 
   /* Failsafe: PREV+NEXT held at power-on (see main.c) - keep the
      compile-time defaults set above, don't touch the EEPROM */
@@ -251,6 +262,13 @@ void read_configuration(void) {
   }
 #endif
 
+#ifdef CONFIG_MD_IDENT
+  /* the last field: only if it was written by a firmware that has it */
+  if (size >= sizeof(storedconfig))
+    for (i = 0; i < ROM_KEYS-1; i++)
+      eeprom_read_block(rom_names[i], &storedconfig.romnames[i], ROM_NAME_LENGTH);
+#endif
+
   /* Prevent problems due to accidental writes */
   eeprom_safety();
 
@@ -290,6 +308,12 @@ void write_configuration(void) {
 #ifdef CONFIG_ONBOARD_DISPLAY
   eeprom_write_byte(&storedconfig.lcd_contrast, lcd_contrast);
   eeprom_write_byte(&storedconfig.lcd_brightness, lcd_brightness);
+#endif
+#ifdef CONFIG_MD_IDENT
+  for (i = 0; i < ROM_KEYS-1; i++) {
+    memset(rom_names[i]+ustrlen(rom_names[i]), 0, ROM_NAME_LENGTH+1-ustrlen(rom_names[i]));
+    eeprom_write_block(rom_names[i], &storedconfig.romnames[i], ROM_NAME_LENGTH);
+  }
 #endif
 
   /* Calculate checksum over EEPROM contents */

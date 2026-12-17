@@ -33,6 +33,10 @@
 
 /* Drive "*" in a line: all partitions of a container image (D1M, D2M, */
 /* D4M, RL, DHD), drive numbers are the partition numbers of its table. */
+#if defined(CONFIG_MD_IDENT) && !defined(CONFIG_MULTIDRIVE)
+#  error CONFIG_MD_IDENT needs CONFIG_MULTIDRIVE
+#endif
+
 #ifdef CONFIG_MD_CONTAINERS
 #  ifndef CONFIG_MULTIDRIVE
 #    error CONFIG_MD_CONTAINERS needs CONFIG_MULTIDRIVE
@@ -90,6 +94,10 @@ typedef struct {
 #ifdef CONFIG_MD_LP
   uint8_t lp;                 /* an LP device: it only listens and     */
                               /*   records everything in a file (lp.c) */
+#endif
+#ifdef CONFIG_MD_IDENT
+  uint8_t romsel;             /* identity forced by XR=, 0 = automatic */
+                              /*   (not saved, see doscmd.c)          */
 #endif
 } md_device_t;
 

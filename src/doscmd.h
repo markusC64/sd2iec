@@ -48,6 +48,9 @@ extern date_t date_match_end;
 extern uint16_t datacrc;
 
 void parse_doscommand(void);
+#ifdef CONFIG_MD_IDENT
+uint8_t *ident_status(uint8_t *msg);
+#endif
 void do_chdir(uint8_t *parsestr);
 uint8_t day_of_week(uint16_t y, uint8_t m, uint8_t d);
 

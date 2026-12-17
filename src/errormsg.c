@@ -39,6 +39,10 @@
 #include "utils.h"
 #include "errormsg.h"
 #include "menu.h"
+#ifdef CONFIG_MD_IDENT
+#  include "time.h"
+#  include "doscmd.h"
+#endif
 
 uint8_t current_error;
 #ifdef CONFIG_MULTIDRIVE
@@ -250,9 +254,13 @@ void set_error_ts(uint8_t errornum, uint8_t track, uint8_t sector) {
 #endif
 
       *msg++ = ':';
+#ifdef CONFIG_MD_IDENT
+      msg = ident_status(msg);
+#else
       *msg++ = 'R';
       ustrcpy(msg, rom_filename);
       msg += ustrlen(rom_filename);
+#endif
 
       break;
     case 1: // Drive Config

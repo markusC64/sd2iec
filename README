@@ -675,9 +675,14 @@ Supported commands:
     XS       Disable swap list
 
   - XR:name  Set the file used for file-based M-R emulation.
+             Anything between XR and the colon is skipped, so the
+             commands of CONFIG_MD_IDENT (XR1581:name, XRALL:) set or
+             clear this one file.
     XR       Disable file-based M-R emulation.
              See "M-R, M-W, M-E" below. This setting can be
              permanently saved in the EEPROM using XW.
+             With CONFIG_MD_IDENT the syntax is different, see
+             "Drive identity" below.
 
   - XV       Multiple drives, only with multi-drive support (see
              "Multiple drives" below). Address 0 stands for the own
@@ -793,6 +798,66 @@ Supported commands:
   detection fails (e.g. GEOS) it will probably decrease compatibility
   of sd2iec because most of the implemented fast loaders will only
   recognize the 1541 variation of the loader.
+
+Drive identity (CONFIG_MD_IDENT):
+  Experimental, needs CONFIG_MULTIDRIVE. What M-R returns depends on
+  the image of the current partition, so that e.g. GEOS MegaPatch
+  detects the drive that fits it. There is one rom file per identity:
+
+    XR1541:name  rom file for 1541 (D64)
+    XR1571:name  rom file for 1571 (D71)
+    XR1581:name  rom file for 1581 (D81)
+    XRFD4K:name  rom file for CMD FD (DNP, partitioned images)
+    XRVFAT:name  rom file without an image (also D80/D82 etc.)
+    XR<key>:     clears the file of that identity
+    XRALL:       clears the files of all identities
+    XR           lists the files that are set, e.g.
+                 03,1541:DOS1541.IMG 1581:DOS1581.IMG,00,00
+                 (an entry that doesn't fit into the error channel is
+                 left out; with 8.3 names all five always fit)
+
+  Any other XR command, also XR:name, is a syntax error (this is on
+  purpose: MegaPatch sends XR:DOS1581.BIN and ignores the error).
+  The files are only searched in the root directory of the first FAT
+  partition. The file set with the old XR:name becomes the VFAT one.
+  XW saves all of them.
+
+  The identity is chosen automatically:
+  - The image can't be changed (it is the root of its DRIVES.CFG line
+    or a partition of a container image): a DNP, or one of several
+    partitions of the device, is a CMD FD, a D64/D71/D81 is a
+    1541/1571/1581. The SD2IEC detection is suppressed: M-R of an
+    address that isn't emulated returns zeros instead of the error
+    channel. The drive's identification bytes are returned at their
+    ROM addresses ("1541" etc. in the DOS version string, "CMD FD" at
+    $FEA0, "4000" at $FEF0), ahead of a rom file.
+  - Otherwise (an image entered with CD) the SD2IEC detection stays as
+    before, a D64/D71/D81 just uses the rom file of its identity, as if
+    it had been set with XR. A DNP is VFAT, as is FAT.
+
+  The identity of the current device can be forced, until the next
+  restart or reload of DRIVES.CFG:
+
+    XR=1541, XR=1571, XR=1581  identity with SD2IEC detection
+    XR=1541!, ...              identity without SD2IEC detection
+    XR=FD4K                    CMD FD (never with SD2IEC detection)
+    XR=VFAT                    as without CONFIG_MD_IDENT
+    XR=VFAT!                   neither a drive nor an SD2IEC: M-R of a
+                               non-emulated address returns zeros
+    XR=AUTO                    automatic again
+
+  The X status shows R, "=" if forced, the identity and "!" if the
+  detection is suppressed. The file names are shown by XR.
+
+  For the CMD FD drivers of MegaPatch the following is also emulated,
+  independently of the identity:
+  - M-R $2A00 (up to 32 bytes): partition types of partitions 0-31
+    (1 native, 2 1541, 3 1571, 4 1581, 0 none or FAT)
+  - M-R $2C68 (1 byte): number of the current partition
+  - G-D: one byte 0 (disk not changed)
+  - GEOS: copies the GEOS turbo from ROM on a CMD drive, treated like
+    an upload of the 1581 turbo (needs CONFIG_LOADER_GEOS)
+  Partitions above 31 can't be used with the FD drivers.
 
   Memory writing knows about the address used for changing the device
   address on a 1541 and will change the address of sd2iec to the
