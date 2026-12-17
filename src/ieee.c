@@ -768,6 +768,7 @@ void ieee488_Unlisten(void) {
     datacrc = 0xffff;                   // filename in command buffer
     file_open(open_sa);
   }
+  cmdlog_answer();
   ieee488_ListenActive = command_received = open_active = false;
   command_length = 0;
 

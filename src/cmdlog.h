@@ -27,11 +27,14 @@
 #define CMDLOG_COMMAND 'K'   /* command on secondary address 15 */
 #define CMDLOG_OPEN    'O'   /* OPEN with file name             */
 #define CMDLOG_CLOSE   'C'   /* CLOSE                           */
+#define CMDLOG_ANSWER  'A'   /* error channel after K or O      */
 
 #ifdef CONFIG_CMD_LOG
 void cmdlog(uint8_t kind, uint8_t secondary, const uint8_t *data, uint8_t len);
+void cmdlog_answer(void);
 #else
 #  define cmdlog(kind, secondary, data, len) do {} while (0)
+#  define cmdlog_answer() do {} while (0)
 #endif
 
 #endif
