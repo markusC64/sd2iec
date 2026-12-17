@@ -3123,7 +3123,10 @@ static void parse_xcommand(void) {
     break;
 
   case 'I':
-    /* image-as-directory mode */
+    /* image-as-directory mode, locked by XEL like the extension mode */
+    /* (software that sends XI0 at startup would undo XI3/XI4)       */
+    if (lockXE)
+      break;
     str = command_buffer + 2;
     num = parse_number(&str);
     if (num <= IMAGE_DIR_MAX) {
