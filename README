@@ -531,10 +531,10 @@ Supported commands:
              value is disabled (-).
 
   - XEL/XEU  Lock (XEL) / unlock (XEU) the file extension settings.
-             While the lock is active, XEnum and XE+/XE- are silently
-             ignored, so software that tries to change the extension
-             mode behind your back cannot alter it (XET, XEB and XEC
-             are not affected). The lock state can be saved in the
+             While the lock is active, XEnum, XE+/XE- and XInum are
+             silently ignored, so software that tries to change the
+             extension mode or the image display mode behind your back
+             cannot alter it (XET, XEB and XEC are not affected). The lock state can be saved in the
              EEPROM using XW. In the extended status (read the error
              channel after sending an X command) the +/- indicator
              following the extension mode is replaced by '<' while the
@@ -593,7 +593,7 @@ Supported commands:
              accessed as files too) or 2 in which case they will show up
              twice - once with its normal type and once as directory.
              The default value is 0 and this setting can be stored
-             permanently using XW.
+             permanently using XW. While XEL is active XInum is ignored.
 
              It may be useful to set it to 1 or 2 when using software that
              was originally written for CMD devices and which wouldn't
@@ -619,7 +619,8 @@ Supported commands:
              drives of the device, not to the partitions of the entered
              container; to work with a container like a CMD drive set it
              up in DRIVES.CFG. Software that sets XI itself (C64 OS sends
-             XI0 when it starts) does not see the containers this way.
+             XI0 when it starts) does not see the containers this way
+             unless the setting is locked with XEL.
 
   - XN+/XN-  Enable/disable fast format. In fast format mode, only the directory
              track of an image is wiped during format.
