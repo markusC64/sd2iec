@@ -155,7 +155,8 @@ typedef enum {
   OPSTYPE_M2I,
   OPSTYPE_DXX,
   OPSTYPE_EEFS,
-  OPSTYPE_FAT_CVT   /* GEOS CVT file, can never be a disk image */
+  OPSTYPE_FAT_CVT,  /* GEOS CVT file, can never be a disk image */
+  OPSTYPE_CTR       /* partition of a container entered with CD */
 } opstype_t;
 
 /**
@@ -203,6 +204,9 @@ typedef struct {
     struct {
       uint16_t offset;
     } m2i;
+    struct {
+      uint8_t  num;             /* partition number */
+    } ctr;
   } pvt;
 } cbmdirent_t;
 
@@ -288,6 +292,7 @@ typedef struct dh_s {
   union {
     DIR          fat;
     uint16_t     m2i;
+    uint16_t     ctr;           /* next partition table entry */
     struct d64dh d64;
     eefs_dir_t   eefs;
   } dir;

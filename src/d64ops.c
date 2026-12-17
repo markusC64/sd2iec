@@ -3408,6 +3408,10 @@ static uint8_t d64_chdir(path_t *path, cbmdirent_t *dirname) {
       /* multi-drive slot is confined to this image       */
       if (md_root_locked(path->part))
         return 0;
+#ifdef CONFIG_MD_CONTAINERS
+      if (md_ctr_virtual(path->part))
+        return md_ctr_leave(path->part);
+#endif
       return image_unmount(path->part);
     }
 
