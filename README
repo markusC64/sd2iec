@@ -746,6 +746,13 @@ Supported commands:
              the addressed device into DRIVES.CFG, see "Multiple drives"
              below.
 
+             Only a configuration stored by this firmware is read. One
+             stored by sd2iec.de, an older version or another fork is
+             ignored, the firmware starts with its defaults as with an
+             empty EEPROM: after an update set the configuration again
+             and store it with XW. Those firmwares ignore a
+             configuration stored by this one in the same way.
+
   - X?       Extended version query
              This commands returns the extended version string which
              consists of the version, the processor type set at build time

@@ -81,6 +81,15 @@ static EEMEM struct {
 } __attribute__((packed)) storedconfig;
 
 
+/* The checksum is stored XORed with this byte, so only a configuration */
+/* written by this firmware is accepted. One written by sd2iec.de, an   */
+/* older version or another fork may use the fields differently: it is  */
+/* ignored and the defaults are used, as with an empty EEPROM. The      */
+/* other firmwares ignore ours in the same way. Change the value when   */
+/* the stored configuration becomes incompatible or new defaults must   */
+/* reach everybody.                                                     */
+#define EEPROM_MAGIC 0x4d
+
 /**
  * read_configuration - reads configuration from EEPROM
  *
@@ -153,7 +162,7 @@ void read_configuration(void) {
     checksum += eeprom_read_byte((uint8_t *)i);
 
   /* Write, Abort if the checksum doesn't match */
-  if (checksum != eeprom_read_byte(&storedconfig.checksum)) {
+  if ((checksum ^ EEPROM_MAGIC) != eeprom_read_byte(&storedconfig.checksum)) {
     uart_puts_P(PSTR("EEPROM checksum error\r\n"));
     write_configuration();
     return;
@@ -289,7 +298,7 @@ void write_configuration(void) {
     checksum += eeprom_read_byte((uint8_t *) i);
 
   /* Store checksum to EEPROM */
-  eeprom_write_byte(&storedconfig.checksum, checksum);
+  eeprom_write_byte(&storedconfig.checksum, checksum ^ EEPROM_MAGIC);
 
   /* Prevent problems due to accidental writes */
   eeprom_safety();
