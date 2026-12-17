@@ -836,12 +836,16 @@ Drive identity (CONFIG_MD_IDENT):
     partitions of the device, is a CMD FD, a D64/D71/D81 is a
     1541/1571/1581. The SD2IEC detection is suppressed: M-R of an
     address that isn't emulated returns zeros instead of the error
-    channel. The drive's identification bytes are returned at their
-    ROM addresses ("1541" etc. in the DOS version string, "CMD FD" at
-    $FEA0, "4000" at $FEF0), ahead of a rom file.
+    channel.
   - Otherwise (an image entered with CD) the SD2IEC detection stays as
-    before, a D64/D71/D81 just uses the rom file of its identity, as if
-    it had been set with XR. A DNP is VFAT, as is FAT.
+    before, a D64/D71/D81 is a 1541/1571/1581 that uses the rom file of
+    its identity, as if it had been set with XR. A DNP is VFAT (the
+    SD2IEC native drivers of GEOS are meant for it), as is FAT.
+
+  Every identity but VFAT returns the identification bytes of its drive
+  at their ROM addresses ("1541" etc. in the DOS version string, "CMD
+  FD" at $FEA0, "4000" at $FEF0), ahead of a rom file, so programs that
+  look for them (GEOS, Wheels, C64 OS) find the drive even without one.
 
   The identity of the current device can be forced, until the next
   restart or reload of DRIVES.CFG:

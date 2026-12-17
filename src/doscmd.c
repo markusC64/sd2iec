@@ -1858,8 +1858,11 @@ static void handle_memread(void) {
       }
     }
 
-    /* Fixed identity bytes, ahead of the rom file */
-    if (id & (ROM_FORCED | ROM_HIDDEN)) {
+    /* Fixed identity bytes of every identity but VFAT, ahead of the */
+    /* rom file: also with SD2IEC detection, e.g. an D81 entered with */
+    /* CD is a 1581 for GEOS and Wheels, whether a rom file is set or */
+    /* not (their SD2IEC native drivers are for a DNP)                */
+    if (key != ROM_VFAT) {
       const ident_bytes_t *ib = ident_bytes;
 
       for (i = 0; i < sizeof(ident_bytes)/sizeof(ident_bytes[0]); i++, ib++) {
