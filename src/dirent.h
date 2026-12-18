@@ -57,6 +57,11 @@
 /* the index of "CVT" in filetypes[], a file never has this type.         */
 #define TYPE_CVT 14
 
+#ifdef CONFIG_D67
+/* Partition directory: type of a D67 image (after TYPE_CVT in filetypes[]) */
+#define TYPE_D67 15
+#endif
+
 /* Flag in the newtype of change_type: the type inside the file is meant, if */
 /* it has one (a CVT). A file system without that ignores (masks) the flag.  */
 #define CHTYPE_INNER 0x80

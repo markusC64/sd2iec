@@ -100,9 +100,16 @@ typedef enum {
    IMG_IS_D80  = 1<<5,
    IMG_IS_D81  = 1<<4,
    IMG_IS_D82  = 1<<6
+#ifdef CONFIG_D67
+   , IMG_IS_D67 = 1<<7
+#endif
 } imgtype_t;
 
+#ifdef CONFIG_D67
+#define IMG_IS_DISK (IMG_IS_DNP|IMG_IS_D41|IMG_IS_D67|IMG_IS_D71|IMG_IS_D81)
+#else
 #define IMG_IS_DISK (IMG_IS_DNP|IMG_IS_D41|IMG_IS_D71|IMG_IS_D81)
+#endif
 
 imgtype_t check_imageext(uint8_t *name);
 

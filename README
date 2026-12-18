@@ -1748,6 +1748,14 @@ Disk images are recognized by their file extension (.D64, .D41, .D71, .D81,
 .D80 (8050) and .D82 (8250) images are supported as well and can
 also be created with N:.
 
+If the firmware was built with CONFIG_D67, .D67 images of the 2040/3040
+with DOS 1 are supported as well and can be created with N: the D64
+layout with 20 sectors on tracks 18-24 (690 blocks, 670 free), 176640
+bytes or 177330 with error info. Their DOS version byte is $01, which is
+not a soft write protection; EL:$ protects them with $3B. The partition
+directory shows them as type "67" ($=P:*=6 selects them). Formatted as
+NODISKEMU does, so the images can be exchanged with it.
+
 D41 images with more than 35 tracks can be mounted, if the additional
 data is a multiple of 17 sectors and within a maximum of 42 tracks total.
 It's up to the individual loader implementations to actually make use of
