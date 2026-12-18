@@ -614,6 +614,10 @@ Supported commands:
              the list of partitions and from there to the directory.
              4 is 1 plus containers as with 3, the partitions are then
              listed as directories.
+             With 4 the size of these directory entries is the number
+             of tracks for a DNP (file or partition), so N can create
+             an image of the same size, and 0
+             for everything else, as CMD drives show for directories.
              This uses one drive slot whatever the number of partitions.
              CP, G-P and the partition table at $2A00 still refer to the
              drives of the device, not to the partitions of the entered

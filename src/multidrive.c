@@ -1182,8 +1182,14 @@ static int8_t ctr_readdir(dh_t *dh, cbmdirent_t *dent) {
     *p++ = '.';
     memcpy_P(p, ctr_ext[type - 1], 3);
 
-    dent->typeflags   = (image_as_dir == IMAGE_DIR_ALL) ? TYPE_DIR : TYPE_PRG;
-    dent->blocksize   = need;
+    if (image_as_dir == IMAGE_DIR_ALL) {
+      /* a directory: a DNP shows its size in tracks, the others 0 */
+      dent->typeflags = TYPE_DIR;
+      dent->blocksize = (type == 1) ? need >> 8 : 0;
+    } else {
+      dent->typeflags = TYPE_PRG;
+      dent->blocksize = need;
+    }
     dent->remainder   = 0xff;
     dent->date.year   = 82;
     dent->date.month  = 8;
