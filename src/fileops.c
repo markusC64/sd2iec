@@ -60,6 +60,20 @@ static uint8_t listed_as_dir(uint8_t *name) {
   return image;
 }
 
+/* XI1/XI4: list a FAT entry as a directory. XI4 shows the size of a DNP */
+/* in tracks (what N needs to create one of the same size), else 0 as   */
+/* CMD drives show for directories.                                     */
+static void list_as_dir(cbmdirent_t *dent) {
+  dent->typeflags = (dent->typeflags & 0xf0) | TYPE_DIR;
+#ifdef CONFIG_MD_CONTAINERS
+  if (image_as_dir == IMAGE_DIR_ALL) {
+    dent->blocksize = (check_imageext(dent->pvt.fat.realname) == IMG_IS_DNP) ?
+                      dent->pvt.fat.size64k : 0;
+    dent->remainder = 0xff;
+  }
+#endif
+}
+
 /* ------------------------------------------------------------------------- */
 /*  global variables                                                         */
 /* ------------------------------------------------------------------------- */
@@ -415,7 +429,7 @@ static uint8_t dir_refill(buffer_t *buf) {
         dent.opstype == OPSTYPE_FAT &&
         listed_as_dir(dent.pvt.fat.realname)) {
       if (image_as_dir != IMAGE_DIR_BOTH) {
-        dent.typeflags = (dent.typeflags & 0xf0) | TYPE_DIR;
+        list_as_dir(&dent);
       } else {
         /* Prepare to redisplay image file as directory */
         buf->pvt.dir.counter = 1;
@@ -486,7 +500,7 @@ static uint8_t rawdir_refill(buffer_t *buf) {
         dent.opstype == OPSTYPE_FAT &&
         listed_as_dir(dent.pvt.fat.realname)) {
       if (image_as_dir != IMAGE_DIR_BOTH) {
-        dent.typeflags = (dent.typeflags & 0xf0) | TYPE_DIR;
+        list_as_dir(&dent);
       } else {
         /* Prepare to redisplay image file as directory */
         buf->pvt.dir.counter |= 0x80;

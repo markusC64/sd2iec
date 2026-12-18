@@ -1783,6 +1783,10 @@ int8_t fat_readdir(dh_t *dh, cbmdirent_t *dent) {
     dent->blocksize = (finfo.fsize+253) / 254;
 
   dent->remainder = finfo.fsize % 254;
+#ifdef CONFIG_MD_CONTAINERS
+  /* XI4 lists a DNP as a directory with its size in tracks */
+  dent->pvt.fat.size64k = (finfo.fsize >> 24) ? 255 : finfo.fsize >> 16;
+#endif
 
   /* Read-Only and hidden flags */
   if (finfo.fattrib & AM_RDO)

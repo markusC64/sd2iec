@@ -197,6 +197,9 @@ typedef struct {
     struct {
       uint32_t cluster;
       uint8_t  realname[8+3+1+1];
+#ifdef CONFIG_MD_CONTAINERS
+      uint8_t  size64k;       /* file size in 64 KB units (DNP tracks), max 255 */
+#endif
     } fat;
     struct {
       struct d64dh dh;
