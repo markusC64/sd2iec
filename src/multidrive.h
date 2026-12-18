@@ -34,9 +34,6 @@
 
 /* Drive "*" in a line: all partitions of a container image (D1M, D2M, */
 /* D4M, RL, DHD), drive numbers are the partition numbers of its table. */
-#if defined(CONFIG_MD_IDENT) && !defined(CONFIG_MULTIDRIVE)
-#  error CONFIG_MD_IDENT needs CONFIG_MULTIDRIVE
-#endif
 
 #ifdef CONFIG_MD_CONTAINERS
 #  ifndef CONFIG_MULTIDRIVE

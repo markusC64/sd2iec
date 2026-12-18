@@ -58,7 +58,9 @@
 
 #define CURSOR_RIGHT 0x1d
 
+#ifdef HAVE_ROMFILE
 static FIL romfile;
+#endif
 
 /* ---- Fastloader tables ---- */
 
@@ -1597,12 +1599,18 @@ static const PROGMEM ident_bytes_t ident_bytes[] = {
 static uint8_t romsel_single; /* XR= while no DRIVES.CFG is active */
 
 static uint8_t *romsel_ptr(void) {
+#ifdef CONFIG_MULTIDRIVE
   return md_active ? &md_dev[md_cur].romsel : &romsel_single;
+#else
+  return &romsel_single;
+#endif
 }
 
+#ifdef HAVE_ROMFILE
 static uint8_t *rom_name(uint8_t key) {
   return key == ROM_VFAT ? rom_filename : rom_names[key];
 }
+#endif
 
 /* Key of the 4 characters at str, ROM_KEYS if there is none */
 static uint8_t rom_key(const uint8_t *str) {
@@ -1642,6 +1650,7 @@ uint8_t ident_parse(const uint8_t *str, uint8_t len) {
 
 /* Non-zero if the current device has more than one partition */
 static uint8_t ident_choice(void) {
+#ifdef CONFIG_MULTIDRIVE
   uint8_t i, n = 0;
 
   if (!md_active)
@@ -1650,6 +1659,9 @@ static uint8_t ident_choice(void) {
     if (md_slot_dev[i] == md_cur)
       n++;
   return n > 1;
+#else
+  return 0;
+#endif
 }
 
 /* Identity of the current partition: key, ROM_FORCED, ROM_HIDDEN */
@@ -1687,6 +1699,7 @@ static uint8_t ident_current(void) {
   return key;
 }
 
+#ifdef HAVE_ROMFILE
 /* XR: list the rom files that are set as "key:name", separated by */
 /* spaces. An entry that does not fit completely is left out.       */
 static void list_xr(void) {
@@ -1721,10 +1734,29 @@ static void list_xr(void) {
   current_error = ERROR_STATUS;
 }
 
+#endif
+
 /* XR (list), XR<key>:name, XR<key>: (clear), XRALL: (clear all), */
 /* XR=<key>[!], XR=AUTO                                            */
 static void parse_xr(void) {
   uint8_t *str = command_buffer + 3;
+#ifndef HAVE_ROMFILE
+  uint8_t sel;
+
+  /* No rom files: XR, XR<key>:name, XRALL: etc. are accepted and */
+  /* ignored, only XR=<key>[!] and XR=AUTO do something            */
+  if (command_buffer[2] == '=' && command_length > 2) {
+    sel = ident_parse(str, command_length - 3);
+    if (sel == 0xff) {
+      set_error(ERROR_SYNTAX_UNKNOWN);
+      return;
+    }
+    *romsel_ptr() = sel;
+  } else if (command_length != 2 && !ustrchr(command_buffer + 2, ':')) {
+    set_error(ERROR_SYNTAX_UNKNOWN);
+  }
+}
+#else
   uint8_t key, sel;
 
   if (command_length == 2) {
@@ -1759,6 +1791,7 @@ static void parse_xr(void) {
  syntax:
   set_error(ERROR_SYNTAX_UNKNOWN);
 }
+#endif
 
 /* X status: R, "=" if forced, the key, "!" if hidden (the names: XR) */
 uint8_t *ident_status(uint8_t *msg) {
@@ -1775,6 +1808,7 @@ uint8_t *ident_status(uint8_t *msg) {
   return msg;
 }
 
+#ifdef HAVE_ROMFILE
 /* Read bytes of the rom file of a key from the root of the first */
 /* FAT volume into error_buffer. Returns non-zero if successful.  */
 static uint8_t rom_read(uint8_t key, uint16_t address, uint8_t bytes) {
@@ -1810,6 +1844,7 @@ static uint8_t rom_read(uint8_t key, uint16_t address, uint8_t bytes) {
   return f_read(&romfile, error_buffer, bytes, &bytesread) == FR_OK &&
          bytesread == bytes;
 }
+#endif
 #endif
 
 /* --- M-R --- */
@@ -1868,7 +1903,11 @@ static void handle_memread(void) {
     error_buffer[0] = md_part_number(current_part);
 
   } else {
+#ifdef HAVE_ROMFILE
     if (address < 0x8000 || !rom_read(key, address, bytes)) {
+#else
+    {
+#endif
       /* no rom file */
       if (id & ROM_HIDDEN)
         memset(error_buffer, 0, bytes);

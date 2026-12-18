@@ -34,9 +34,11 @@
 #include "ustring.h"
 #include "eeprom-conf.h"
 
+#ifdef HAVE_ROMFILE
 uint8_t rom_filename[ROM_NAME_LENGTH+1];
 #ifdef CONFIG_MD_IDENT
 uint8_t rom_names[ROM_KEYS-1][ROM_NAME_LENGTH+1];
+#endif
 #endif
 
 /**
@@ -106,9 +108,11 @@ void read_configuration(void) {
   globalflags         |= POSTMATCH;            /* Post-* matching enabled */
   file_extension_mode  = 1;                    /* Store x00 extensions except for PRG */
   set_drive_config(get_default_driveconfig()); /* Set the default drive configuration */
+#ifdef HAVE_ROMFILE
   memset(rom_filename, 0, sizeof(rom_filename));
-#ifdef CONFIG_MD_IDENT
+#  ifdef CONFIG_MD_IDENT
   memset(rom_names, 0, sizeof(rom_names));
+#  endif
 #endif
 
   /* Use the NEXT button to skip reading the EEPROM configuration */
@@ -172,14 +176,16 @@ void read_configuration(void) {
   if (size > 13)
     image_as_dir = eeprom_read_byte(&storedconfig.imagedirs);
 
+#ifdef HAVE_ROMFILE
   if (size > 29)
     eeprom_read_block(rom_filename, &storedconfig.romname, ROM_NAME_LENGTH);
 
-#ifdef CONFIG_MD_IDENT
+#  ifdef CONFIG_MD_IDENT
   /* the last field: only if it was written by a firmware that has it */
   if (size >= sizeof(storedconfig))
     for (i = 0; i < ROM_KEYS-1; i++)
       eeprom_read_block(rom_names[i], &storedconfig.romnames[i], ROM_NAME_LENGTH);
+#  endif
 #endif
 
   /* Prevent problems due to accidental writes */
@@ -210,13 +216,15 @@ void write_configuration(void) {
   eeprom_write_word(&storedconfig.drvconfig1, drive_config >> 16);
 #endif
   eeprom_write_byte(&storedconfig.imagedirs, image_as_dir);
+#ifdef HAVE_ROMFILE
   memset(rom_filename+ustrlen(rom_filename), 0, sizeof(rom_filename)-ustrlen(rom_filename));
   eeprom_write_block(rom_filename, &storedconfig.romname, ROM_NAME_LENGTH);
-#ifdef CONFIG_MD_IDENT
+#  ifdef CONFIG_MD_IDENT
   for (i = 0; i < ROM_KEYS-1; i++) {
     memset(rom_names[i]+ustrlen(rom_names[i]), 0, ROM_NAME_LENGTH+1-ustrlen(rom_names[i]));
     eeprom_write_block(rom_names[i], &storedconfig.romnames[i], ROM_NAME_LENGTH);
   }
+#  endif
 #endif
 
   /* Calculate checksum over EEPROM contents */

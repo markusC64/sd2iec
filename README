@@ -857,9 +857,11 @@ Supported commands:
   recognize the 1541 variation of the loader.
 
 Drive identity (CONFIG_MD_IDENT):
-  Experimental, needs CONFIG_MULTIDRIVE. What M-R returns depends on
-  the image of the current partition, so that e.g. GEOS MegaPatch
-  detects the drive that fits it. There is one rom file per identity:
+  Experimental. What M-R returns depends on the image of the current
+  partition, so that e.g. GEOS MegaPatch detects the drive that fits
+  it. Without CONFIG_MULTIDRIVE there are no locked images and no
+  DRIVES.CFG, the automatic choice is the one for images entered with
+  CD; XR= works. There is one rom file per identity:
 
     XR1541:name  rom file for 1541 (D64)
     XR1571:name  rom file for 1571 (D71)
@@ -920,6 +922,16 @@ Drive identity (CONFIG_MD_IDENT):
 
   The X status shows R, "=" if forced, the identity and "!" if the
   detection is suppressed. The file names are shown by XR.
+
+  Builds short of flash (the 644P ones) can leave out the rom files
+  with CONFIG_MD_IDENT_NO_ROMFILE=y: the automatic choice, the fixed
+  identification bytes, XR= and the XR lines of DRIVES.CFG stay, M-R
+  of other ROM addresses returns what it returns without a file. XR,
+  XR<key>:name, XRALL: and any other XR command with a colon are
+  accepted and ignored (MegaPatch sends XR:DOS1581.BIN), the names
+  stored with XW are neither read nor written. GEOS versions that
+  need more of the ROM than the identification bytes can't be served
+  then.
 
   For the CMD FD drivers of MegaPatch the following is also emulated,
   independently of the identity:

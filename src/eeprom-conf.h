@@ -28,7 +28,16 @@
 
 #define ROM_NAME_LENGTH 16
 
+/* Rom files for M-R (XR), unless CONFIG_MD_IDENT_NO_ROMFILE leaves  */
+/* them out of a CONFIG_MD_IDENT build: the drive identity then has  */
+/* its fixed identification bytes only                               */
+#if !defined(CONFIG_MD_IDENT) || !defined(CONFIG_MD_IDENT_NO_ROMFILE)
+#  define HAVE_ROMFILE
+#endif
+
+#ifdef HAVE_ROMFILE
 extern uint8_t rom_filename[ROM_NAME_LENGTH+1];
+#endif
 
 #ifdef CONFIG_MD_IDENT
 /* Drive identities (XR<key>:name, XR=<key>): rom_filename is the one */
@@ -39,7 +48,9 @@ extern uint8_t rom_filename[ROM_NAME_LENGTH+1];
 #  define ROM_FD4K   3
 #  define ROM_VFAT   4
 #  define ROM_KEYS   5
+#  ifdef HAVE_ROMFILE
 extern uint8_t rom_names[ROM_KEYS-1][ROM_NAME_LENGTH+1];
+#  endif
 #endif
 
 void read_configuration(void);
