@@ -87,6 +87,11 @@ void    image_mkdir(path_t *path, uint8_t *dirname);
 uint8_t image_read(uint8_t part, LONG offset, void *buffer, uint16_t bytes);
 uint8_t image_write(uint8_t part, LONG offset, void *buffer, uint16_t bytes, uint8_t flush);
 
+#ifndef CONFIG_NO_FAST_COPY
+/* C: copies the rest of a FAT file into another one, 2 if not possible */
+uint8_t fat_copy_fast(buffer_t *src, buffer_t *dst);
+#endif
+
 /* The open file of a mounted image and its size. A partition of a */
 /* container image has the file of the container and its own size. */
 #ifdef CONFIG_MD_CONTAINERS

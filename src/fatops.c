@@ -931,6 +931,70 @@ static uint8_t fat_file_close(buffer_t *buf) {
     return 0;
 }
 
+#ifndef CONFIG_NO_FAST_COPY
+/**
+ * fat_copy_fast - copy the rest of a FAT file into another one (C command)
+ * @src: buffer of the source, opened for reading, first block read
+ * @dst: buffer of the destination, opened for writing, nothing in it
+ *
+ * The C command moves 254 bytes at a time, which do not fit the 512 byte
+ * sectors of the card: with the single sector buffer of FatFs every step
+ * switches between both files and reads and writes partial sectors. When
+ * both are plain FAT files, the rest of the source is copied here with
+ * f_read/f_write through the largest run of free buffers instead, so
+ * FatFs moves whole sectors directly and switches files once per run.
+ * Returns 0 if copied, 1 on error, 2 if it does not apply (the caller
+ * copies as usual then).
+ */
+uint8_t fat_copy_fast(buffer_t *src, buffer_t *dst) {
+  FRESULT  res;
+  UINT     done, len;
+  uint8_t  i, run = 0, best = 0, start = 0;
+
+  if (src->refill != fat_file_read || dst->refill != fat_file_write ||
+      src->recordlen || dst->recordlen)
+    return 2;
+
+  /* the largest run of free buffers, at least two */
+  for (i = 0; i < CONFIG_BUFFER_COUNT; i++) {
+    run = buffers[i].allocated ? 0 : run + 1;
+    if (run > best) {
+      best  = run;
+      start = i + 1 - run;
+    }
+  }
+  if (best < 2)
+    return 2;
+
+  /* what the open read already, then the rest */
+  len = src->lastused - src->position + 1;
+  res = f_write(&dst->pvt.fat.fh, src->data + src->position, len, &done);
+  if (res == FR_OK && done == len && !src->sendeoi) {
+    len = best * 256;
+    do {
+      res = f_read(&src->pvt.fat.fh, buffers[start].data, len, &done);
+      if (res != FR_OK)
+        break;
+      len = done;
+      res = f_write(&dst->pvt.fat.fh, buffers[start].data, len, &done);
+    } while (res == FR_OK && done == len && len == best * 256);
+  }
+
+  if (res != FR_OK) {
+    parse_error(res, 0);
+    return 1;
+  }
+  if (done != len) {
+    set_error(ERROR_DISK_FULL);
+    return 1;
+  }
+
+  /* the destination buffer is empty at the end of the file */
+  dst->fptr = dst->pvt.fat.fh.fptr - dst->pvt.fat.headersize;
+  return 0;
+}
+#endif
+
 /* ------------------------------------------------------------------------- */
 /*  Internal handlers for the various operations                             */
 /* ------------------------------------------------------------------------- */
