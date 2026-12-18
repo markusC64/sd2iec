@@ -29,7 +29,10 @@
 #include "bus.h"
 #include "dirent.h"
 
-#define MD_MAX_DEVICES   4
+/* Bus addresses: GEOS uses four drives, a printer and a plotter, one */
+/* more e.g. for source and target of D or CCVT on one device - and   */
+/* the user decides how to use them. 8 is the most apply_ident takes. */
+#define MD_MAX_DEVICES   8
 #define MD_MAX_DRIVE     9     /* highest drive number in the file     */
 
 /* Drive "*" in a line: all partitions of a container image (D1M, D2M, */

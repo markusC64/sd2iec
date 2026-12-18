@@ -1033,7 +1033,7 @@ for partitions 1 to 9.
 
 Multiple drives:
 ================
-With multi-drive support, sd2iec answers on up to 4 bus addresses at
+With multi-drive support, sd2iec answers on up to 8 bus addresses at
 the same time. Each address is a device of its own with its own drives,
 current partition and error channel. Each drive is a directory or a
 disk image on the card.
@@ -1125,7 +1125,8 @@ Rules:
   stored in the EEPROM, changed with U0> and saved with XW. So a single
   device with several drives keeps its address. If the own address is
   also written as number, those lines belong to the same device.
-- The drive is 0 to 9, see "Drive semantics" above. At most 4 devices.
+- The drive is 0 to 9, see "Drive semantics" above. At most 8 devices,
+  LP devices included.
 - The path is written like the argument of the CD command (CMD
   syntax): "//" starts at the root directory, every other path is
   relative, e.g. "/GAMES/", "GAMES.D64" or ":GAMES.D64", and an empty
