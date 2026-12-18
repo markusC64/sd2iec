@@ -224,6 +224,12 @@ Supported commands:
   a normal copy copies only that record of the first source file;
   CCVT always copies whole files and drops the selection.
 
+  A copy from a file on FAT to a file on FAT goes through all free
+  buffers at once, so whole sectors of the card are read and written
+  and not 254 bytes at a time as in a copy into or out of a disk image,
+  which makes it much faster. Builds short of flash can leave it out
+  with CONFIG_NO_FAST_COPY=y, the copy is just slower then.
+
 - D
   Direct sector access, this is a command group introduced by sd2iec.
   Some Commodore drives use D for disk duplication between two drives
