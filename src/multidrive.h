@@ -327,8 +327,9 @@ static inline uint8_t md_ctr_drive(uint8_t part) {
 /* D4M, RL, DHD)                                                      */
 uint8_t md_container_ext(uint8_t *name);
 
-/* Non-zero if the name is a container that CD enters (XI3, XI4) */
-uint8_t md_ctr_enterable(uint8_t *name);
+/* Non-zero if the name is a container that CD enters (in every XI */
+/* mode, like a disk image)                                          */
+#define md_ctr_enterable(name) (md_container_ext(name) != 0)
 
 /* CD into a container file (fat_chdir), out of one of its partitions */
 /* to the list of partitions (image_chdir, d64_chdir)                  */
