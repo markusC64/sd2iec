@@ -621,11 +621,11 @@ Supported commands:
              the CD command such software may still fail to mount a disk
              image with this option enabled.
 
-             With CONFIG_MD_CONTAINERS there are two more modes for
-             container files (D1M, D2M, D4M, RL, DHD), which CD does not
-             enter otherwise:
+             With CONFIG_MD_CONTAINERS CD also enters container files
+             (D1M, D2M, D4M, RL, DHD) in every mode, like disk images,
+             and there are two more modes:
              3 shows them as directories, disk images keep their normal
-             type. CD enters a container: its partitions of the types
+             type. In a container its partitions of the types
              1541, 1571, 1581 and native are listed as
              "<number> <name>.D64" (D71, D81, DNP), the name cut to 16
              characters, as PRG files. CD into such an entry enters that
@@ -1222,7 +1222,8 @@ partitions with their names from the table, and the system partition.
   with CD<left arrow>, and the disk swap list does not work on it.
 - The partition table itself cannot be changed: no creating, deleting
   or renaming of partitions.
-- CD does not mount a container image, it only mounts disk images.
+- CD into a container file does not make it such a device, it lists
+  its partitions to enter one of them, see XI.
 - CMD HD images (DHD) need CONFIG_MD_DHD=y in addition (not in the
   configs either). The system area is found by its signature on a 64 KB
   boundary (0x30000 in all images known), the partition table through

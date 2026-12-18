@@ -1034,10 +1034,6 @@ static const PROGMEM uint8_t ctr_ext[4][3] = {
   { 'D', 'N', 'P' }, { 'D', '6', '4' }, { 'D', '7', '1' }, { 'D', '8', '1' }
 };
 
-uint8_t md_ctr_enterable(uint8_t *name) {
-  return image_as_dir >= IMAGE_DIR_CTR && md_container_ext(name);
-}
-
 /* Read entry num of the table of the container entered on part */
 static uint8_t ctr_read_entry(uint8_t part, uint16_t num, uint8_t *e,
                               uint8_t len) {
