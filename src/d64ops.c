@@ -3656,6 +3656,69 @@ void d64_unmount(uint8_t part) {
   }
 }
 
+#ifdef CONFIG_CMD_DUPLICATE
+/**
+ * d64_duplicate - copy the image of one drive onto another (D<dst>=<src>)
+ * @dst: partition written
+ * @src: partition read
+ *
+ * Both partitions hold images of the same type and size, dst is not
+ * write protected and has no open files - the caller checks that.
+ * The image is copied byte by byte in blocks of 256 bytes, error info
+ * included. Returns 0 if successful, != 0 otherwise.
+ */
+uint8_t d64_duplicate(uint8_t dst, uint8_t src) {
+  buffer_t *buf;
+  uint32_t  size = image_size(src);
+  uint32_t  pos;
+  uint16_t  len;
+  uint8_t   res = 0;
+
+  /* the cached BAM and error info sectors go to the card first */
+  if (bam_buffer)
+    bam_buffer->cleanup(bam_buffer);
+  if (bam_buffer2)
+    bam_buffer2->cleanup(bam_buffer2);
+  if (errorcache_commit())
+    return 1;
+
+  buf = alloc_system_buffer();
+  if (!buf)
+    return 1;
+
+  for (pos = 0; pos < size; pos += len) {
+    len = (size - pos > 256) ? 256 : size - pos;
+    res = image_read(src, pos, buf->data, len);
+    if (res) {
+      if (res == 1)
+        set_error(ERROR_IMAGE_INVALID);
+      break;
+    }
+    res = image_write(dst, pos, buf->data, len, pos + len >= size);
+    if (res)
+      break;
+  }
+  free_buffer(buf);
+
+  /* nothing cached of the old contents of dst stays */
+  if (bam_buffer && bam_buffer->pvt.bam.part == dst)
+    bam_buffer->pvt.bam.part = 255;
+  if (bam_buffer2 && bam_buffer2->pvt.bam.part == dst)
+    bam_buffer2->pvt.bam.part = 255;
+  if (errorcache.part == dst)
+    errorcache.part = 255;
+
+  /* dst is now what src is: the write protection of its DOS version, */
+  /* back in the root directory                                       */
+  partition[dst].imagetype = (partition[dst].imagetype & ~D64_IS_READLNLY) |
+                             (partition[src].imagetype &  D64_IS_READLNLY);
+  partition[dst].current_dir.dxx.track  = get_param(dst, DIR_TRACK);
+  partition[dst].current_dir.dxx.sector = get_param(dst, DIR_START_SECTOR);
+
+  return res;
+}
+#endif
+
 static uint8_t add_errorinfo(uint8_t part, buffer_t *buf) {
   int16_t  sectors;
   uint32_t pos;
