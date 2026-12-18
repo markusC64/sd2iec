@@ -228,7 +228,26 @@ Supported commands:
   Direct sector access, this is a command group introduced by sd2iec.
   Some Commodore drives use D for disk duplication between two drives
   in the same unit, an attempt to use that command with sd2iec should
-  result in an error message.
+  result in an error message - unless it is built with
+  CONFIG_CMD_DUPLICATE:
+
+  D<dst>=<src>  copies the disk image on drive src onto the one on
+                drive dst, like D1=0 on the CBM dual drives (BACKUP D0
+                TO D1 in BASIC 4.0), with the drive numbers of the
+                device (D12=3 is fine). Both drives need a mounted image
+                of the same type and size, however it got there: CD into
+                an image file, DRIVES.CFG, a partition of a container,
+                also one entered with XI3/XI4. The image on dst is
+                overwritten as a whole, error info included; to get one
+                of the right size first, N creates it (XI4 shows the
+                tracks of a DNP). The open files of the device are
+                closed as with I, afterwards dst is in its root
+                directory.
+                Errors: 30 syntax, 31 dst and src are the same drive,
+                74 no such drive, 64 not two images of the same type
+                and size, 26 dst write protected.
+                The bus waits until the copy is done, which takes a
+                while for a large DNP.
 
   D has three subcommands: DI (Info), DR (Read) and DW (Write).
   Each of those commands requires a buffer to be opened (similiar

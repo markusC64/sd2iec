@@ -1298,6 +1298,56 @@ static void parse_changepart(void) {
 }
 
 
+#ifdef CONFIG_CMD_DUPLICATE
+/* --------------- */
+/*  D - Duplicate  */
+/* --------------- */
+/* D<dst>=<src> as on the CBM dual drives, with the drive numbers of */
+/* the device: copies the image on drive src onto the one on dst.    */
+/* Both must be images of the same type and size.                    */
+static void parse_duplicate(void) {
+  uint8_t *str = command_buffer + 1;
+  uint8_t dst, src;
+
+  clean_cmdbuffer();
+  dst = parse_partition(&str);
+  if (*str++ != '=') {
+    set_error(ERROR_SYNTAX_UNKNOWN);
+    return;
+  }
+  src = parse_partition(&str);
+  if (*str) {
+    set_error(ERROR_SYNTAX_UNKNOWN);
+    return;
+  }
+  if (dst >= max_part || src >= max_part) {
+    set_error(ERROR_DRIVE_NOT_READY);
+    return;
+  }
+  if (dst == src) {
+    set_error(ERROR_SYNTAX_UNABLE);
+    return;
+  }
+  if (partition[dst].fop != &d64ops || partition[src].fop != &d64ops ||
+      ((partition[dst].imagetype ^ partition[src].imagetype) & D64_TYPE_MASK) ||
+      image_size(dst) != image_size(src)) {
+    set_error(ERROR_FILE_TYPE_MISMATCH);
+    return;
+  }
+  if (partition[dst].imagetype & D64_IS_READLNLY) {
+    set_error(ERROR_WRITE_PROTECT);
+    return;
+  }
+
+  /* like I: the open files of the device are closed */
+  free_multiple_buffers(FMB_DEV_USER_CLEAN);
+
+  set_busy_led(1);
+  d64_duplicate(dst, src);
+  update_leds();
+}
+#endif
+
 /* ------------ */
 /*  D commands  */
 /* ------------ */
@@ -3674,6 +3724,10 @@ void parse_doscommand(void) {
     /* Direct sector access (was duplicate in CBM drives) */
     if (command_buffer[1] == ':')
        parse_set_header(1);
+#ifdef CONFIG_CMD_DUPLICATE
+    else if (isdigit(command_buffer[1]))
+       parse_duplicate();
+#endif
     else
        parse_direct();
     break;
