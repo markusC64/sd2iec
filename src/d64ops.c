@@ -126,6 +126,9 @@ static void format_d81_image(uint8_t part, buffer_t *buf, uint8_t *name, uint8_t
 static void format_d80_image(uint8_t part, buffer_t *buf, uint8_t *name, uint8_t *idbuf);
 static void format_d82_image(uint8_t part, buffer_t *buf, uint8_t *name, uint8_t *idbuf);
 static void format_dnp_image(uint8_t part, buffer_t *buf, uint8_t *name, uint8_t *idbuf);
+#ifdef CONFIG_D67
+static void format_d67_image(uint8_t part, buffer_t *buf, uint8_t *name, uint8_t *idbuf);
+#endif
 
 /* ------------------------------------------------------------------------- */
 /*  Utility functions                                                        */
@@ -134,6 +137,14 @@ static void format_dnp_image(uint8_t part, buffer_t *buf, uint8_t *name, uint8_t
 static const PROGMEM struct param_s d41param = {
   18, 1, 35, 35, 0x90, 0xa2, 10, 3, D41_SIZE_MIN, format_d41_image
 };
+
+#ifdef CONFIG_D67
+/* 2040/3040 DOS 1: the D41 layout with 20 sectors on tracks 18-24 */
+#define D67_SIZE 176640
+static const PROGMEM struct param_s d67param = {
+  18, 1, 35, 35, 0x90, 0xa2, 10, 3, D67_SIZE,     format_d67_image
+};
+#endif
 
 static const PROGMEM struct param_s d71param = {
   18, 1, 70, 70, 0x90, 0xa2, 6, 3,  D71_SIZE,     format_d71_image
@@ -183,6 +194,17 @@ static uint16_t sector_lba(uint8_t part, uint8_t track, const uint8_t sector) {
   track--; /* Track numbers are 1-based */
 
   switch (partition[part].imagetype & D64_TYPE_MASK) {
+#ifdef CONFIG_D67
+  case D64_TYPE_D67:
+    if (track < 17)
+      return track*21 + sector;
+    if (track < 24)
+      return 17*21 + (track-17)*20 + sector;
+    if (track < 30)
+      return 17*21 + 7*20 + (track-24)*18 + sector;
+    return 17*21 + 7*20 + 6*18 + (track-30)*17 + sector;
+#endif
+
   case D64_TYPE_D71:
   default:
     if (track >= 35) {
@@ -256,6 +278,17 @@ uint16_t d64_sectors_per_track(uint8_t part, uint8_t track) {
     if (track < 31)
       return 18;
     return 17;
+
+#ifdef CONFIG_D67
+  case D64_TYPE_D67:
+    if (track < 18)
+      return 21;
+    if (track < 25)
+      return 20;
+    if (track < 31)
+      return 18;
+    return 17;
+#endif
 
   case D64_TYPE_D81:
     return 40;
@@ -1276,6 +1309,9 @@ static uint8_t errorcache_read(uint8_t part, uint8_t track) {
 
   switch (partition[part].imagetype & D64_TYPE_MASK) {
   case D64_TYPE_D41:
+#ifdef CONFIG_D67
+  case D64_TYPE_D67:
+#endif
   case D64_TYPE_D71:
   case D64_TYPE_D80:
   case D64_TYPE_D81:
@@ -1387,6 +1423,19 @@ uint8_t d64_mount(path_t *path, uint8_t *name) {
     trk = 38; sec = 0;
     break;
 
+#ifdef CONFIG_D67
+  case D67_SIZE:
+    imagetype = D64_TYPE_D67;
+    goto d67;
+
+  case D67_SIZE + 690:
+    imagetype = D64_TYPE_D67 | D64_HAS_ERRORINFO;
+  d67:
+    memcpy_P(&partition[part].d64data, &d67param, sizeof(struct param_s));
+    trk = 18; sec = 0;
+    break;
+#endif
+
   default:
     /* check for D41 image (with possibly more than 35 tracks) */
     if (fsize >= D41_SIZE_MIN && fsize <= D41_SIZE_MAX) {
@@ -1460,8 +1509,15 @@ uint8_t d64_mount(path_t *path, uint8_t *name) {
   {
       return 0;
   }
+#ifdef CONFIG_D67
+  /* soft write protection: a DOS version below 'A'; DOS 1 writes $01 */
+  if (tmpByte && tmpByte < 0x40 &&
+      !(tmpByte == 0x01 && (imagetype & D64_TYPE_MASK) == D64_TYPE_D67))
+      partition[part].imagetype |= D64_IS_READLNLY;
+#else
   if (tmpByte && tmpByte < 0x40)
       partition[part].imagetype |= D64_IS_READLNLY;
+#endif
 
   return 0;
 }
@@ -3911,6 +3967,21 @@ static void format_d41_image(uint8_t part, buffer_t *buf, uint8_t *name, uint8_t
   clear_dir_sector(part, D41_BAM_TRACK, 1, buf->data);
 }
 
+#ifdef CONFIG_D67
+static void format_d67_image(uint8_t part, buffer_t *buf, uint8_t *name, uint8_t *idbuf) {
+  /* as D41, but as DOS 1 writes it: DOS version $01, two spaces after */
+  /* the ID instead of the DOS type - the same as NODISKEMU            */
+  uint8_t *id;
+
+  format_d41_image(part, buf, name, idbuf);
+  bam_buffer->data[2] = 0x01;
+  id = bam_buffer->data + get_param(part, ID_OFFSET);
+  id[2] = ' ';
+  id[3] = ' ';
+  id[4] = 0xa0;
+}
+#endif
+
 static void format_d71_image(uint8_t part, buffer_t *buf, uint8_t *name, uint8_t *idbuf) {
   /* almost everything is the same as D41 */
   format_d41_image(part, buf, name, idbuf);
@@ -4235,6 +4306,12 @@ static void d64_set_attrib(path_t *path, cbmdirent_t *dent, uint8_t attr)
        case D64_TYPE_D71:
           buffer->data[2] = attr ? 0x3C : 0x41;
           break;
+
+#ifdef CONFIG_D67
+       case D64_TYPE_D67:
+          buffer->data[2] = attr ? 0x3B : 0x01;
+          break;
+#endif
 
        case D64_TYPE_D81:
           buffer->data[2] = attr ? 0x3D : 0x44;

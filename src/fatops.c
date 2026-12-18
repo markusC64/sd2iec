@@ -403,6 +403,10 @@ imgtype_t check_imageext(uint8_t *name) {
       return IMG_IS_DNP;
     if ((s == '6' && t == '4') || (s == '4' && t == '1'))
       return IMG_IS_D41;
+#ifdef CONFIG_D67
+    if (s == '6' && t == '7')
+      return IMG_IS_D67;
+#endif
     if (t == '1') {
       if (s == '7')
         return IMG_IS_D71;
@@ -2851,6 +2855,11 @@ void fat_format_image(path_t *path, uint8_t *name, uint8_t *id) {
       case IMG_IS_D41:
         fsize = D41_SIZE;
         break;
+#ifdef CONFIG_D67
+      case IMG_IS_D67:
+        fsize = 176640;
+        break;
+#endif
       case IMG_IS_D71:
         fsize = D71_SIZE;
         break;

@@ -144,6 +144,11 @@ const PROGMEM uint8_t filetypes[] = {
   '8','2',' ', // 13
 #ifdef CONFIG_CVT
   'C','V','T', // 14 = TYPE_CVT
+#elif defined(CONFIG_D67)
+  '?','?','?', // 14
+#endif
+#ifdef CONFIG_D67
+  '6','7',' ', // 15 = TYPE_D67 (partition directory)
 #endif
 };
 
@@ -373,6 +378,10 @@ static uint8_t pdir_refill(buffer_t* buf) {
       /* Use the correct partition type for Dxx images */
       dent.typeflags = (partition[part].imagetype & D64_TYPE_MASK)
                        + TYPE_NAT - 1;
+#ifdef CONFIG_D67
+      if (dent.typeflags == D64_TYPE_D67 + TYPE_NAT - 1)
+        dent.typeflags = TYPE_D67;
+#endif
     } else {
       /* Anything else is "native" */
       dent.typeflags = TYPE_NAT;
@@ -644,6 +653,13 @@ static void load_directory(uint8_t secondary) {
                 buf->pvt.dir.filetype = 12;
                 buf->lastused  = 31;
                 break;
+
+#ifdef CONFIG_D67
+              case '6':
+                buf->pvt.dir.filetype = TYPE_D67;
+                buf->lastused  = 31;
+                break;
+#endif
               }
           }
           /* Parse the name pattern */

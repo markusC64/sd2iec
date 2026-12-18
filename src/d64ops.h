@@ -53,6 +53,9 @@
 #define D64_IS_READLNLY 64
 #define D64_TYPE_D80  5
 #define D64_TYPE_D82  6
+#ifdef CONFIG_D67
+#define D64_TYPE_D67  7   /* 2040/3040 DOS 1: tracks 18-24 with 20 sectors */
+#endif
 #define D64_HAS_ERRORINFO 128
 
 /* Disk image sizes */
