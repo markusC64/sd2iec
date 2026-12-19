@@ -2690,6 +2690,10 @@ static void fat_convert(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
 
     partition[path->part].fatfs.cdir = path->dir.fat;
     if (x00ext) {
+      /* the new name goes into the header */
+      if (!rename_name_fits(newname))
+        return;
+
       res = f_stat(&partition[path->part].fatfs, ops_scratch, &finfo);
       while (res == FR_OK) {
         *x00ext += 1;
@@ -2734,7 +2738,7 @@ static void fat_convert(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
       /* The x00 header contains the original Commodore name. */
       memset(copy_buffer, 0, P00_HEADER_SIZE);
       ustrcpy_P(copy_buffer, p00marker);
-      memcpy(copy_buffer + P00_CBMNAME_OFFSET, dent->name, CBM_NAME_LENGTH);
+      ustrncpy(copy_buffer + P00_CBMNAME_OFFSET, newname, CBM_NAME_LENGTH);
       res = f_write(&destination, copy_buffer, P00_HEADER_SIZE, &write_count);
       if (res == FR_OK && write_count != P00_HEADER_SIZE) res = FR_RW_ERROR;
     } else {
