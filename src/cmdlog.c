@@ -134,7 +134,7 @@ static void write_entry(uint8_t kind, uint8_t secondary, const uint8_t *data, ui
   uint8_t i;
   DWORD   dir;
   FRESULT res;
-  FATFS   *fs = &partition[0].fatfs;
+  FATFS   *fs = &fatvol[0];
 
   /* The name is resolved relative to cdir: point it to the root for */
   /* the open only.                                                  */
