@@ -1395,6 +1395,10 @@ static uint8_t read_line(FIL *fh, uint32_t *pos) {
       return 0;
     if (n == 0)
       return 0;
+    /* a 0 byte ends a line too, else the position would not advance */
+    for (p = command_buffer; p < command_buffer + n; p++)
+      if (*p == 0)
+        *p = '\n';
     command_buffer[n] = 0;
 
     p = command_buffer;
