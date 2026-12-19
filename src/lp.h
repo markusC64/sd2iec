@@ -38,6 +38,7 @@
 /*   00 02 y m d h n s  date and time (y: years since 1900, m: 1-12),      */
 /*                      only with a clock                                  */
 /*   00 03              recording continues, the file was opened again     */
+/*   00 04              reserved, no further bytes                         */
 /*   00 05 C P R T v    first bytes of a new file, v: format version       */
 /*   00 06..0f          reserved, no further bytes                         */
 /*   00 10..3f l ...    reserved, l further bytes                          */
@@ -52,6 +53,10 @@
 /*                                                                        */
 /* The bus codes are the ones of the bus itself. Events are written when */
 /* they happen, a pause of at least one second before the next one.      */
+/* Since version 2 every LISTEN of the device and every CLOSE writes its */
+/* code (60+n, 70, f0+n, e0+n), also without data and when it is the    */
+/* same as before; version 1 wrote it only when it changed, so two       */
+/* transfers on the same secondary address looked like one.              */
 
 #define LP_ESC          0x00
 #define LP_E_ZERO       0x00
@@ -64,7 +69,7 @@
 #define LP_E_CLOSE      0xe0   /* + secondary address */
 #define LP_E_OPEN       0xf0   /* + secondary address */
 
-#define LP_VERSION      1
+#define LP_VERSION      2
 
 #ifdef CONFIG_MD_LP
 

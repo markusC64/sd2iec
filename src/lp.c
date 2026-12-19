@@ -61,6 +61,8 @@ typedef struct {
   uint8_t  mode;                   /* event code of the following bytes   */
                                    /*   in the file, 0: none yet          */
   uint8_t  phase;                  /* event code of the current bus phase */
+  uint8_t  fresh;                  /* a bus phase began: its code is      */
+                                   /*   written even if it is the same    */
   uint8_t  broken;                 /* writing failed in this bus phase    */
   uint8_t  name[CBM_NAME_LENGTH + 1];
 } lp_t;
@@ -224,8 +226,8 @@ static uint8_t open_file(uint8_t dev) {
  * @code: event code the following bytes belong to
  *
  * Opens the file if required, writes a pause that happened before and
- * the code if it differs from the one before. Returns 0 if the file
- * cannot be written. The error channel of the device is used, it has
+ * the code if it differs from the one before or a new bus phase begins
+ * with it. Returns 0 if the file cannot be written. The error channel of the device is used, it has
  * none of its own on the bus.
  */
 static uint8_t event(uint8_t dev, uint8_t code) {
@@ -246,9 +248,10 @@ static uint8_t event(uint8_t dev, uint8_t code) {
   st->idle = 0;
   st->last = getticks();
 
-  if (code != st->mode) {
+  if (code != st->mode || st->fresh) {
     put_event(dev, code);
-    st->mode = code;
+    st->mode  = code;
+    st->fresh = 0;
   }
   return st->buf != NULL;
 }
@@ -297,6 +300,8 @@ void lp_forget(void) {
 void lp_listen(uint8_t dev, uint8_t code) {
   lp[dev].phase  = code;
   lp[dev].broken = 0;          // try again
+  lp[dev].fresh  = 1;          // recorded also if no data follows
+  event(dev, code);
 }
 
 void lp_byte(uint8_t dev, uint8_t c) {
@@ -309,6 +314,7 @@ void lp_byte(uint8_t dev, uint8_t c) {
 
 void lp_closecmd(uint8_t dev, uint8_t sa) {
   lp[dev].broken = 0;
+  lp[dev].fresh  = 1;
   event(dev, LP_E_CLOSE + (sa & 0x0f));
 }
 

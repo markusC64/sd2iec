@@ -1288,14 +1288,22 @@ after it says which one:
   00 02 y m d h n s  date and time from the clock (y since 1900, m 1-12)
                      at the start and after a pause, only with a clock
   00 03              the file was opened again (power-on, card change)
-  00 05 C P R T v    start of a new file, v: format version (1)
-  00 60+n            the following bytes came on secondary address n
-  00 70              the following bytes came without secondary address
+  00 05 C P R T v    start of a new file, v: format version (2)
+  00 60+n            LISTEN with secondary address n, the following
+                     bytes came with it
+  00 70              LISTEN without secondary address, the following
+                     bytes came with it
   00 e0+n            CLOSE of secondary address n
-  00 f0+n            the following bytes came with OPEN of secondary
-                     address n (the "file name" of OPEN4,4,7,"...")
+  00 f0+n            OPEN of secondary address n, the following bytes
+                     are its "file name" (OPEN4,4,7,"...")
 
-Codes 06..0f, 40..5f, 71..7f and 80..df are reserved without further
+Every LISTEN and every CLOSE writes its code, also without data and when
+it is the same as before (a LISTEN without secondary address shows only
+with data on the IEEE-488 bus). Files of format version 1 have the code
+only where it changed, two transfers on the same secondary address look
+like one there. doc/lp-format.txt describes the format in detail.
+
+Codes 04, 06..0f, 40..5f, 71..7f and 80..df are reserved without further
 bytes, 10..3f are reserved with a length byte and that many bytes, so a
 reader can skip codes it does not know. On Linux, a magic(5) line makes
 file(1) recognize such a file:
