@@ -32,6 +32,8 @@
 #define DIR_OFS_FILE_TYPE       2
 #define DIR_OFS_TRACK           3
 #define DIR_OFS_SECTOR          4
+#define DIR_OFS_SIDE_TRACK      0x15  /* REL: first (super) side sector */
+#define DIR_OFS_SIDE_SECTOR     0x16
 #define DIR_OFS_FILE_NAME       5
 #define DIR_OFS_YEAR            0x19
 #define DIR_OFS_MONTH           0x1a
@@ -75,6 +77,14 @@ uint16_t d64_sectors_per_track(uint8_t part, uint8_t track);
 
 uint8_t d64_mount(path_t *path, uint8_t *name);
 void    d64_unmount(uint8_t part);
+
+#ifdef CONFIG_D64_VALIDATE
+/* V: rebuild the BAM from the directory */
+#define VALIDATE_GEOS    1    /* GEOS structures, off with G-          */
+#define VALIDATE_OPEN    2    /* O: keep open files, end their chains  */
+#define VALIDATE_BLOCKS  4    /* B: correct the block counts of files  */
+void d64_validate(uint8_t part, uint8_t flags);
+#endif
 
 /* commit BAM buffer and errorcache contents to storage medium */
 uint8_t d64_commit(void);

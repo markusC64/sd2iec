@@ -30,6 +30,14 @@
 
 #ifdef CONFIG_P00CACHE
 
+/* V on an image can use the memory of the cache for its bitmap if the  */
+/* bitmap of the largest image (DNP with 255 tracks: 8160 bytes) fits.  */
+/* An entry has 20 bytes and 8160 is a multiple of 20.                   */
+#  if defined(CONFIG_D64_VALIDATE) && CONFIG_P00CACHE_SIZE >= 8160
+#    define P00CACHE_LENDS
+uint8_t *p00cache_lend(void);
+#  endif
+
 void     p00cache_invalidate(void);
 uint8_t *p00cache_lookup(uint8_t part, uint32_t cluster);
 void     p00cache_add(uint8_t part, uint32_t cluster, uint8_t *name);
