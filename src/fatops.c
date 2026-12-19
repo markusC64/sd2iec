@@ -37,6 +37,7 @@
 #include "doscmd.h"
 #include "errormsg.h"
 #include "ff.h"
+#include "cvt.h"
 #include "fileops.h"
 #include "flags.h"
 #include "led.h"
@@ -61,7 +62,11 @@
 static const PROGMEM char p00marker[] = "C64File";
 #define P00MARKER_LENGTH 7
 
-typedef enum { EXT_UNKNOWN, EXT_IS_X00, EXT_IS_TYPE } exttype_t;
+typedef enum { EXT_UNKNOWN, EXT_IS_X00, EXT_IS_TYPE
+#ifdef CONFIG_CVT
+             , EXT_IS_CVT
+#endif
+} exttype_t;
 
 uint8_t file_extension_mode;
 uint8_t file_extension_lock;
@@ -175,6 +180,10 @@ static exttype_t check_extension(uint8_t *name, uint8_t **ext) {
              (f=='R' && s == 'E' && t == 'L') ||
              (f=='U' && s == 'S' && t == 'R'))
       return EXT_IS_TYPE;
+#ifdef CONFIG_CVT
+    else if (f == 'C' && s == 'V' && t == 'T' && *(*ext+3) == 0)
+      return EXT_IS_CVT;
+#endif
   }
   return EXT_UNKNOWN;
 }
@@ -625,6 +634,16 @@ static uint8_t* build_name(uint8_t *name, uint8_t type, uint8_t how) {
   }
 #endif
 
+#if defined(CONFIG_CVT) && defined(CONFIG_XE5)
+  /* The name does not matter for a CVT: if FAT can't hold it, the file */
+  /* gets the encoded name of extension mode 5. Encode it now, pet2asc  */
+  /* below can't be undone.                                             */
+  uint8_t cvt_len = 0;
+
+  if (type == TYPE_CVT)
+    cvt_len = encode_xe5(name);
+#endif
+
   /* convert to PETSCII */
   pet2asc(name);
 
@@ -640,6 +659,9 @@ static uint8_t* build_name(uint8_t *name, uint8_t type, uint8_t how) {
 
   /* PC64 mode or invalid FAT name? */
   if (how != BN_RENAME &&
+#ifdef CONFIG_CVT
+      type != TYPE_CVT &&   /* a CVT is never an x00 file */
+#endif
       ((file_extension_mode == 1 && type != TYPE_PRG) ||
        file_extension_mode == 2 || how == BN_X00RENAME ||
        !is_valid_fat_name(name))) {
@@ -670,6 +692,12 @@ static uint8_t* build_name(uint8_t *name, uint8_t type, uint8_t how) {
       return x00ext;
   }
 
+#if defined(CONFIG_CVT) && defined(CONFIG_XE5)
+  /* A CVT name FAT can't hold: the encoded name, it gets the .CVT below */
+  if (type == TYPE_CVT && cvt_len && !is_valid_fat_name(name))
+    ustrcpy(name, xe5_name);
+  else
+#endif
   if (!is_valid_fat_name(name)) {
     *name = 0;
     return NULL;
@@ -677,6 +705,9 @@ static uint8_t* build_name(uint8_t *name, uint8_t type, uint8_t how) {
 
   /* type-suffix mode? */
   if ((file_extension_mode == 3 && type != TYPE_PRG) ||
+#ifdef CONFIG_CVT
+      type == TYPE_CVT ||   /* a CVT is recognized by it, ET:name,V */
+#endif
       (file_extension_mode == 4)) {
     /* Append type suffix to the file name */
     while (*name) name++;
@@ -954,26 +985,156 @@ static uint8_t fat_file_close(buffer_t *buf) {
 /*  Internal handlers for the various operations                             */
 /* ------------------------------------------------------------------------- */
 
+#ifdef CONFIG_CVT
+/* Raw read access for the CVT layer, no interpretation of the content */
+static uint8_t fat_peek(void *ctx, uint16_t offset, uint8_t *dst, uint8_t len) {
+  UINT bytesread;
+
+  if (f_lseek((FIL *)ctx, offset) != FR_OK)
+    return 1;
+  if (f_read((FIL *)ctx, dst, len, &bytesread) != FR_OK || bytesread != len)
+    return 1;
+
+  return 0;
+}
+
+/* Raw write access for the CVT layer, no interpretation of the content */
+static uint8_t fat_poke(void *ctx, uint16_t offset, const uint8_t *src, uint8_t len) {
+  UINT byteswritten;
+
+  if (f_lseek((FIL *)ctx, offset) != FR_OK)
+    return 1;
+  if (f_write((FIL *)ctx, src, len, &byteswritten) != FR_OK || byteswritten != len)
+    return 1;
+
+  return 0;
+}
+#endif
+
+#ifdef CONFIG_CVT
+/**
+ * fat_cvt_record_read - refill-callback for a VLIR record of a stored CVT
+ * @buf: target buffer
+ *
+ * Like fat_file_read, but stops at the end of the record. In this mode
+ * buf->fptr holds the number of bytes of the record not read yet (it is
+ * not needed for anything else here, and pvt.fat has no room for it
+ * without making every buffer bigger).
+ */
+static uint8_t fat_cvt_record_read(buffer_t *buf) {
+  UINT len, bytesread;
+
+  len = buf->fptr > 254 ? 254 : buf->fptr;
+  if (f_read(&buf->pvt.fat.fh, buf->data+2, len, &bytesread) != FR_OK) {
+    parse_error(FR_RW_ERROR, 1);
+    free_buffer(buf);
+    return 1;
+  }
+
+  /* the bus protocol can't handle 0 bytes (a truncated file) */
+  if (bytesread == 0) {
+    bytesread = 1;
+    buf->data[2] = 13;
+  }
+
+  buf->fptr    -= bytesread > buf->fptr ? buf->fptr : bytesread;
+  buf->position = 2;
+  buf->lastused = bytesread + 1;
+  buf->sendeoi  = (bytesread < len || buf->fptr == 0);
+  return 0;
+}
+
+/**
+ * fat_cvt_seek - seek-callback of a ,V channel on a stored CVT
+ * @buf  : buffer of the channel
+ * @pos  : offset from the P command
+ * @index: offset within the record
+ *
+ * A VLIR file has at most 127 records, so P with an offset below 128
+ * selects a record: From now on the channel delivers only its data, the
+ * last byte with EOI. From 128 on it is a position in the stored file as
+ * before (fat_file_seek), which also ends the record mode. Positions in the
+ * first 128 bytes are no loss: they are in the signature block.
+ * 64: the file is no VLIR CVT, 50: the record does not exist. After an
+ * error the channel delivers a single CR.
+ */
+static uint8_t fat_cvt_seek(buffer_t *buf, uint32_t pos, uint8_t index) {
+  uint32_t offset;
+
+  if (pos >= 128) {
+    buf->refill = fat_file_read;
+    return fat_file_seek(buf, pos, index);
+  }
+
+  if (cvt_record(fat_peek, &buf->pvt.fat.fh, pos, &offset, &buf->fptr)) {
+    buf->data[2]  = 13;
+    buf->position = 2;
+    buf->lastused = 2;
+    buf->sendeoi  = 1;
+    buf->read     = 1;
+    return 1;
+  }
+
+  if (f_lseek(&buf->pvt.fat.fh, offset) != FR_OK) {
+    parse_error(FR_RW_ERROR, 1);
+    return 1;
+  }
+
+  buf->refill = fat_cvt_record_read;
+  buf->read   = 1;
+  return fat_cvt_record_read(buf);
+}
+#endif
+
 /**
  * fat_open_read - opens a file for reading
  * @path  : path of the file
  * @dent  : pointer to cbmdirent with name of the file
  * @buf   : buffer to be used
- * @modify: Flags if file should be opened in read/write mode
+ * @modify: Flags if file should be opened in read/write mode; with
+ *          CONFIG_CVT this is a mask of OPENFLAG_MODIFY and OPENFLAG_CVT
  *
  * This functions opens a file in the FAT filesystem for reading and sets up
  * buf to access it.
+ *
+ * With OPENFLAG_CVT the data delivered is a CVT stream: A stored CVT is
+ * delivered as it is, for any other file the CVT layer builds a signature
+ * block that becomes the first block of the stream. Without the flag, a
+ * stored CVT delivers only its data, like a real drive would.
  */
+#ifdef CONFIG_CVT
+void fat_open_read(path_t *path, cbmdirent_t *dent, buffer_t *buf, uint8_t flags) {
+  uint8_t modify;
+  /* A record selected at the open: opened as with ,V, then positioned */
+  uint8_t record = RECSEL_NONE;
+
+  if (flags & OPENFLAG_RECORD) {
+    record = flags & OPENFLAG_RECNUM;
+    flags  = OPENFLAG_CVT;
+  }
+  modify = flags & OPENFLAG_MODIFY;
+#else
 void fat_open_read(path_t *path, cbmdirent_t *dent, buffer_t *buf, uint8_t modify) {
+#endif
   FRESULT res;
   uint8_t *name;
   uint8_t mode;
 
+#ifdef CONFIG_CVT
+  if (dent->pvt.fat.realname[0]) {
+    name = dent->pvt.fat.realname;
+  } else {
+    /* only convert if the name is used, a CVT header needs the PETSCII name */
+    pet2asc(dent->name);
+    name = dent->name;
+  }
+#else
   pet2asc(dent->name);
   if (dent->pvt.fat.realname[0])
     name = dent->pvt.fat.realname;
   else
     name = dent->name;
+#endif
 
   if (!modify)
     mode = FA_READ | FA_OPEN_EXISTING;
@@ -1004,6 +1165,19 @@ void fat_open_read(path_t *path, cbmdirent_t *dent, buffer_t *buf, uint8_t modif
     f_lseek(&buf->pvt.fat.fh, P00_HEADER_SIZE);
     buf->pvt.fat.headersize = P00_HEADER_SIZE;
   }
+#ifdef CONFIG_CVT
+  else if (dent->opstype == OPSTYPE_FAT_CVT && !(flags & OPENFLAG_CVT)) {
+    /* A stored CVT without the CVT flag: skip to the data */
+    uint16_t offset = cvt_data_offset(fat_peek, &buf->pvt.fat.fh);
+
+    if (offset == 0) {
+      f_close(&buf->pvt.fat.fh);
+      return;
+    }
+    f_lseek(&buf->pvt.fat.fh, offset);
+    buf->pvt.fat.headersize = offset;
+  }
+#endif
 
   buf->read      = 1;
   buf->write     = (mode & FA_WRITE) != 0;
@@ -1011,9 +1185,64 @@ void fat_open_read(path_t *path, cbmdirent_t *dent, buffer_t *buf, uint8_t modif
   buf->cleanup   = fat_file_close;
   buf->refill    = modify == 0 ? fat_file_read : fat_file_modify;
   buf->seek      = fat_file_seek;
+#ifdef CONFIG_CVT
+  /* a stored CVT on a ,V channel: P can select a VLIR record */
+  if ((flags & OPENFLAG_CVT) && dent->opstype == OPSTYPE_FAT_CVT)
+    buf->seek    = fat_cvt_seek;
+#endif
 
   stick_buffer(buf);
   mark_buffer_clean(buf);
+
+#ifdef CONFIG_CVT
+  if ((flags & OPENFLAG_CVT) && dent->opstype != OPSTYPE_FAT_CVT) {
+    uint8_t recordlen = 0;
+
+    /* only a stored CVT can have VLIR records */
+    if (record != RECSEL_NONE) {
+      set_error(ERROR_FILE_TYPE_MISMATCH);
+      f_close(&buf->pvt.fat.fh);
+      buf->read = 0;             /* not open: the caller frees it */
+      unstick_buffer(buf);
+      return;
+    }
+
+    /* A REL file: its header ends with the record length, the records */
+    /* follow. That is the same for x00 files and for the others.      */
+    if ((dent->typeflags & TYPE_MASK) == TYPE_REL) {
+      UINT bytesread;
+
+      if (dent->opstype != OPSTYPE_FAT_X00)
+        buf->pvt.fat.headersize = 1;
+      f_lseek(&buf->pvt.fat.fh, buf->pvt.fat.headersize - 1);
+      f_read(&buf->pvt.fat.fh, &recordlen, 1, &bytesread);
+    }
+
+    /* Not a CVT: The first block of the stream is a signature block, the */
+    /* file follows with the normal refill. Offsets of the file no longer */
+    /* match the stream, so the seek callback is not usable.              */
+    cvt_make_header(dent, buf, recordlen);
+    buf->seek = NULL;
+
+    /* nothing follows the signature block of an empty file */
+    if (f_size(&buf->pvt.fat.fh) == buf->pvt.fat.headersize)
+      buf->sendeoi = 1;
+    return;
+  }
+#endif
+
+#ifdef CONFIG_CVT
+  /* the selected record instead of the first block; if that fails, */
+  /* so does the open (error 50/64 is set)                            */
+  if (record != RECSEL_NONE) {
+    if (fat_cvt_seek(buf, record, 0)) {
+      f_close(&buf->pvt.fat.fh);
+      buf->read = 0;             /* not open: the caller frees it */
+      unstick_buffer(buf);
+    }
+    return;
+  }
+#endif
 
   /* Call fat_file_read once for the first block of data */
   fat_file_read(buf);
@@ -1111,7 +1340,8 @@ FRESULT create_file(path_t *path, cbmdirent_t *dent, uint8_t type, buffer_t *buf
  *
  * This function opens a file in the FAT filesystem for writing and sets up
  * buf to access it. type is ignored here because FAT has no equivalent of
- * file types.
+ * file types, except for TYPE_CVT: That file gets the extension .CVT. What
+ * is written is not checked, it is assumed to be a CVT.
  */
 void fat_open_write(path_t *path, cbmdirent_t *dent, uint8_t type, buffer_t *buf, uint8_t append) {
   FRESULT res;
@@ -1140,6 +1370,12 @@ void fat_open_write(path_t *path, cbmdirent_t *dent, uint8_t type, buffer_t *buf
   buf->refill    = fat_file_write;
   buf->seek      = fat_file_seek;
 
+#ifdef CONFIG_CVT
+  /* A CVT is written in one go, there is no position in it */
+  if (type == TYPE_CVT)
+    buf->seek = NULL;
+#endif
+
   /* If no data is written the file should end up with a single 0x0d byte */
   buf->data[2] = 13;
 }
@@ -1159,6 +1395,14 @@ void fat_open_write(path_t *path, cbmdirent_t *dent, uint8_t type, buffer_t *buf
 void fat_open_rel(path_t *path, cbmdirent_t *dent, buffer_t *buf, uint8_t length, uint8_t mode) {
   FRESULT res;
   UINT bytesread;
+
+#ifdef CONFIG_CVT
+  /* A REL CVT is not a REL file, it can only be read with OPENFLAG_CVT */
+  if (dent->opstype == OPSTYPE_FAT_CVT) {
+    set_error(ERROR_FILE_TYPE_MISMATCH);
+    return;
+  }
+#endif
 
   if(!mode) {
     res = create_file(path, dent, TYPE_REL, buf, length);
@@ -1230,6 +1474,9 @@ int8_t fat_readdir(dh_t *dh, cbmdirent_t *dent) {
 #ifdef CONFIG_XE5
   uint8_t rawtype = 0;
 #endif
+#ifdef CONFIG_CVT
+  uint8_t cvt_candidate = 0;
+#endif
 
   finfo.lfn = ops_scratch;
 
@@ -1291,6 +1538,12 @@ int8_t fat_readdir(dh_t *dh, cbmdirent_t *dent) {
           break;
         }
       }
+#ifdef CONFIG_CVT
+      /* 'C' stands for .CVT, no type of its own */
+      if (toupper(nameptr[len-3]) == 'C' && toupper(nameptr[len-2]) == 'V' &&
+          toupper(nameptr[len-1]) == 'T')
+        rawtype = 'C';
+#endif
     }
     fat_to_petscii(nameptr);
   } else
@@ -1311,6 +1564,11 @@ int8_t fat_readdir(dh_t *dh, cbmdirent_t *dent) {
     /* Mode 5 takes the type from the stored long name, the 8.3 name keeps only three characters */
     if (xe5name && ext != EXT_IS_X00) {
       ext = EXT_UNKNOWN;
+#ifdef CONFIG_CVT
+      if (rawtype == 'C')
+        ext = EXT_IS_CVT;
+      else
+#endif
       if (rawtype) {
         ext = EXT_IS_TYPE;
         ptr = &rawtype;
@@ -1318,6 +1576,9 @@ int8_t fat_readdir(dh_t *dh, cbmdirent_t *dent) {
     }
 #endif
 
+#ifdef CONFIG_CVT
+    cvt_candidate = (ext == EXT_IS_CVT);
+#endif
     if (ext == EXT_IS_X00) {
       /* [PSRU]00 file - try to read the internal name */
       uint8_t *name = p00cache_lookup(dh->part, finfo.clust);
@@ -1362,6 +1623,12 @@ int8_t fat_readdir(dh_t *dh, cbmdirent_t *dent) {
       uint8_t i = ustrlen(nameptr)-4;
       nameptr[i] = 0;
 
+#ifdef CONFIG_CVT
+    } else if (ext == EXT_IS_CVT && ((globalflags & EXTENSION_HIDING) || braced)) {
+      /* Like the type extensions, a PRG until the content says otherwise */
+      typechar = 'P';
+      nameptr[ustrlen(nameptr)-4] = 0;
+#endif
     } else { /* ext == EXT_UNKNOWN or EXT_IS_TYPE but hiding disabled */
       /* Unknown extension: PRG */
       typechar = 'P';
@@ -1445,6 +1712,18 @@ int8_t fat_readdir(dh_t *dh, cbmdirent_t *dent) {
   dent->date.hour   = finfo.ftime >> 11;
   dent->date.minute = (finfo.ftime >> 5) & 0x3f;
   dent->date.second = (finfo.ftime & 0x1f) << 1;
+
+#ifdef CONFIG_CVT
+  /* The extension only makes it a candidate, the CVT layer looks at the */
+  /* content. If it isn't a CVT the entry stays a normal PRG file.       */
+  if (cvt_candidate) {
+    partition_t *part = &partition[dh->part];
+
+    if (l_opencluster(&part->fatfs, &part->imagehandle, finfo.clust) == FR_OK &&
+        !cvt_probe(fat_peek, &part->imagehandle, dent))
+      dent->opstype = OPSTYPE_FAT_CVT;
+  }
+#endif
 
   return 0;
 }
@@ -1863,7 +2142,10 @@ static bool rename_name_fits(const uint8_t *newname) {
  * @newname: new file name
  *
  * This function renames the file in dent in the directory referenced by
- * path to newname.
+ * path to newname. For an x00 file that is the name inside the file, for a
+ * CVT it depends on what the directory shows: The name inside the CVT (the
+ * file is then renamed after it, as far as possible), or just the file with
+ * XEC+.
  */
 static void fat_convert(path_t *path, cbmdirent_t *dent, uint8_t *newname);
 
@@ -1900,6 +2182,58 @@ void fat_rename(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
   uint8_t newlen;
 
   partition[path->part].fatfs.cdir = path->dir.fat;
+
+#ifdef CONFIG_CVT
+  if (dent->opstype == OPSTYPE_FAT_CVT) {
+    partition_t *part = &partition[path->part];
+    uint8_t fsnames = globalflags2 & CVT_FSNAME;
+    FILINFO finfo;
+
+    if (!rename_name_fits(newname))
+      return;
+
+    /* With the names inside (XEC-) the rename is done when the name inside   */
+    /* is changed. The file is only named after it so it can be told in the   */
+    /* other mode or on a PC. That comes second and may fail without making   */
+    /* the rename fail.                                                       */
+    if (!fsnames) {
+      res = f_open(&part->fatfs, &part->imagehandle, dent->pvt.fat.realname,
+                   FA_WRITE|FA_OPEN_EXISTING);
+      if (res == FR_OK) {
+        if (cvt_set_name(fat_poke, &part->imagehandle, newname))
+          res = FR_RW_ERROR;
+        if (f_close(&part->imagehandle) != FR_OK)
+          res = FR_RW_ERROR;
+      }
+      if (res != FR_OK) {
+        parse_error(res, 0);
+        return;
+      }
+    }
+
+    /* The file is named after the new name, with the extension that makes  */
+    /* it a CVT. If the FAT can't hold the name, that is an error only if   */
+    /* the name of the file is the name shown.                              */
+    ustrcpy(ops_scratch, newname);
+    build_name(ops_scratch, TYPE_CVT, BN_RENAME);
+    if (!*ops_scratch) {
+      if (fsnames)
+        set_error_ts(ERROR_SYNTAX_JOKER,0,0);
+      return;
+    }
+
+    /* It may have that name already (it differs in case only, or the name  */
+    /* inside was not the name of the file), then there is nothing to do.   */
+    finfo.lfn = NULL;
+    res = f_stat(&part->fatfs, ops_scratch, &finfo);
+    if (res != FR_OK || finfo.clust != dent->pvt.fat.cluster) {
+      res = f_rename(&part->fatfs, dent->pvt.fat.realname, ops_scratch);
+      if (res != FR_OK && fsnames)
+        parse_error(res, 0);
+    }
+    return;
+  }
+#endif
 
   if (dent->opstype == OPSTYPE_FAT_X00) {
     uint8_t *x00ext;
@@ -2567,6 +2901,46 @@ static void fat_change_type(path_t *path, cbmdirent_t *dent, uint8_t newtype) {
   FRESULT  res;
   FILINFO  finfo;
 
+#ifdef CONFIG_CVT
+  /* EC:name,C/G: a stored CVT is already the form a GEOS file has on FAT */
+  if (newtype & CHTYPE_CONVERT) {
+    set_error(ERROR_SYNTAX_UNABLE);
+    return;
+  }
+
+  /* The type inside the file: only a CVT has one, it is a byte of the     */
+  /* signature block. For all other files the flag means nothing.          */
+  if (newtype & CHTYPE_INNER) {
+    newtype &= (uint8_t)~CHTYPE_INNER;
+
+    if (dent->opstype == OPSTYPE_FAT_CVT && newtype != TYPE_CVT) {
+      partition_t *part = &partition[path->part];
+
+      part->fatfs.cdir = path->dir.fat;
+      res = f_open(&part->fatfs, &part->imagehandle, dent->pvt.fat.realname,
+                   FA_READ|FA_WRITE|FA_OPEN_EXISTING);
+      if (res == FR_OK) {
+        uint8_t err = cvt_set_type(fat_peek, fat_poke, &part->imagehandle, newtype);
+
+        if (err == 1)
+          res = FR_RW_ERROR;
+        if (f_close(&part->imagehandle) != FR_OK && err == 0)
+          res = FR_RW_ERROR;
+      }
+      if (res != FR_OK)
+        parse_error(res, 0);
+      return;
+    }
+  }
+
+  /* x00 files can not be CVTs, the header is in the way. build_name would */
+  /* make a .C00 of it.                                                    */
+  if (newtype == TYPE_CVT && dent->opstype == OPSTYPE_FAT_X00) {
+    set_error(ERROR_FILE_TYPE_MISMATCH);
+    return;
+  }
+#endif
+
   partition[path->part].fatfs.cdir = path->dir.fat;
   p00cache_invalidate();
 
@@ -2668,6 +3042,13 @@ static void fat_convert(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
     /* Does the target representation require an x00 header?
        build_name() tells us by returning a non-NULL x00 extension. */
     ustrcpy(ops_scratch, newname);
+#ifdef CONFIG_CVT
+    /* A CVT is the same in every mode and never an x00 file, whatever type */
+    /* its entry has: the entry says if it is one.                          */
+    if (dent->opstype == OPSTYPE_FAT_CVT)
+      x00ext = build_name(ops_scratch, TYPE_CVT, 0);
+    else
+#endif
     x00ext = build_name(ops_scratch, dent->typeflags & TYPE_MASK, 0);
     needs_copy = x00ext != NULL;
   }

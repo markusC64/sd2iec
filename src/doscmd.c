@@ -592,6 +592,10 @@ static const PROGMEM uint8_t system_partition_info[] = {
 uint8_t globalflags;
 #endif
 
+#if defined(NEED_GLOBALFLAGS2) && !defined(globalflags2)
+uint8_t globalflags2;
+#endif
+
 uint8_t command_buffer[CONFIG_COMMAND_BUFFER_SIZE+2];
 uint8_t command_length,original_length;
 
@@ -1079,9 +1083,34 @@ static void parse_copy(void) {
   int8_t res;
   buffer_t *srcbuf,*dstbuf;
   cbmdirent_t dent;
+#ifdef CONFIG_CVT
+  uint8_t openflags = 0;
+  uint8_t srcflags;
+  uint8_t nameofs = 1;
+#endif
   uint8_t err;
 
   clean_cmdbuffer();
+
+#ifdef CONFIG_CVT
+  /* CCVT:new=old copies as a CVT. A real drive only looks at the first     */
+  /* letter of the command and takes it for a normal copy. The letters are  */
+  /* skipped, what follows is the path spec (partition, path, colon, name), */
+  /* which is not necessarily a colon right away: CCVT1/SUB/:new=old       */
+  if (command_buffer[1] == 'C' && command_buffer[2] == 'V' &&
+      command_buffer[3] == 'T') {
+    openflags = OPENFLAG_CVT;
+    nameofs = 4;
+  }
+
+  /* A record selected with P on channel 15 is copied as a normal file: */
+  /* it goes to the first source only. CCVT copies whole files, there   */
+  /* the selection is dropped.                                          */
+  srcflags = openflags;
+  if (!openflags && record_select != RECSEL_NONE)
+    srcflags = OPENFLAG_RECORD | record_select;
+  record_select = RECSEL_NONE;
+#endif
 
   /* Find the = */
   srcname = ustrchr(command_buffer,'=');
@@ -1091,9 +1120,21 @@ static void parse_copy(void) {
   }
   *srcname++ = 0;
 
+#ifdef CONFIG_CVT
+  /* The streams of two CVTs can't be joined */
+  if (openflags && ustrchr(srcname, ',') != NULL) {
+    set_error(ERROR_SYNTAX_UNABLE);
+    return;
+  }
+
+  /* Parse the destination name */
+  if (parse_path(command_buffer+nameofs, &dstpath, &dstname, 0))
+    return;
+#else
   /* Parse the destination name */
   if (parse_path(command_buffer+1, &dstpath, &dstname, 0))
     return;
+#endif
 
   if (ustrlen(dstname) == 0) {
     set_error(ERROR_SYNTAX_NONAME);
@@ -1157,7 +1198,12 @@ static void parse_copy(void) {
       goto cleanup;
 
     /* Note: A 1541 can't copy REL files. We try to do better. */
+#ifdef CONFIG_CVT
+    /* (A CVT stream has the REL file in it, no need for that.) */
+    if (!srcflags && (dent.typeflags & TYPE_MASK) == TYPE_REL) {
+#else
     if ((dent.typeflags & TYPE_MASK) == TYPE_REL) {
+#endif
       if (savedtype != 0 && savedtype != TYPE_REL) {
         set_error(ERROR_FILE_TYPE_MISMATCH);
         goto cleanup;
@@ -1168,7 +1214,12 @@ static void parse_copy(void) {
         set_error(ERROR_FILE_TYPE_MISMATCH);
         goto cleanup;
       }
+#ifdef CONFIG_CVT
+      open_read(&srcpath, &dent, srcbuf, srcflags);
+      srcflags = openflags;      /* a selected record: first source only */
+#else
       open_read(&srcpath, &dent, srcbuf, 0);
+#endif
     }
 
     if (current_error != 0)
@@ -1176,7 +1227,11 @@ static void parse_copy(void) {
 
     /* Open the destination file (first source only) */
     if (savedtype == 0) {
+#ifdef CONFIG_CVT
+      savedtype = openflags ? TYPE_CVT : dent.typeflags & TYPE_MASK;
+#else
       savedtype = dent.typeflags & TYPE_MASK;
+#endif
       memset(&dent, 0, sizeof(dent));
       ustrncpy(dent.name, dstname, CBM_NAME_LENGTH);
       if (savedtype == TYPE_REL)
@@ -1187,6 +1242,16 @@ static void parse_copy(void) {
       if (current_error != 0) {
         goto cleanup;
       }
+
+#ifdef CONFIG_CVT
+      /* The first block of a CVT stream is the signature block. With the   */
+      /* names inside (XEC-) the copy gets its own name there; with XEC+    */
+      /* the names are the ones of the files and the stream stays as it is. */
+      if (openflags && !(globalflags2 & CVT_FSNAME)) {
+        memset(srcbuf->data + 2 + CVT_NAME_OFFSET, 0xa0, CBM_NAME_LENGTH);
+        memcpy(srcbuf->data + 2 + CVT_NAME_OFFSET, dent.name, ustrlen(dent.name));
+      }
+#endif
     }
 
     while (1) {
@@ -1844,8 +1909,31 @@ static void parse_validate(void) {
 static void parse_position(void) {
   buffer_t *buf;
 
+#ifdef CONFIG_CVT
+  /* The parameters are binary. The CR at the end is no parameter (the     */
+  /* command is sent with CR, as on CMD drives), so missing parameters are */
+  /* 0 after the cleanup. Unless the command would have no record/offset  */
+  /* without it: then it was a parameter ("P" ch 13 sent with ;).        */
+  if (command_length < 3)
+    command_length = original_length;
+#else
   command_length = original_length;
+#endif
   clean_cmdbuffer();
+
+#ifdef CONFIG_CVT
+  /* P on the command channel: select a VLIR record for the next open     */
+  /* (or copy). The command channel itself has nothing to position in.    */
+  if (command_length >= 2 && (command_buffer[1] & 0x0f) == 15) {
+    record_select = command_buffer[2];
+    if (record_select >= 128 ||
+        command_buffer[3] || command_buffer[4] || command_buffer[5]) {
+      record_select = RECSEL_NONE;
+      set_error(ERROR_SYNTAX_UNABLE);
+    }
+    return;
+  }
+#endif
 
   if(command_length < 2 || (buf = find_buffer(command_buffer[1] & 0x0f)) == NULL) {
     set_error(ERROR_NO_CHANNEL);
@@ -2594,6 +2682,14 @@ static void parse_xcommand(void) {
 #else
       set_error(ERROR_SYNTAX_UNKNOWN);
 #endif
+#ifdef CONFIG_CVT
+    } else if (*str == 'C') {
+      /* XEC+: CVT files are listed with their file name, XEC-: with the name inside */
+      if (str[1] == '+')
+        globalflags2 |= CVT_FSNAME;
+      else if (str[1] == '-')
+        globalflags2 &= (uint8_t)~CVT_FSNAME;
+#endif
     } else if (file_extension_lock) {
       /* Extension settings are locked, ignore */
     } else if (*str == '+') {
@@ -2801,6 +2897,9 @@ static void parse_changetype(void) {
   uint8_t *name, *typechar;
   cbmdirent_t dent;
   uint8_t  newtype;
+#ifdef CONFIG_CVT
+  uint8_t  inner;
+#endif
 
   clean_cmdbuffer();
 
@@ -2812,14 +2911,28 @@ static void parse_changetype(void) {
   }
   *typechar++ = 0;
 
+#ifdef CONFIG_CVT
+  /* A shifted letter (PETSCII $c1-$da, P is $d0) means the type inside the */
+  /* file, if it has one. The same letter unshifted is the type outside.    */
+  inner = *typechar & CHTYPE_INNER;
+  *typechar &= (uint8_t)~CHTYPE_INNER;
+#endif
+
   switch (*typechar) {
   case 'P': newtype = TYPE_PRG; break;
   case 'S': newtype = TYPE_SEQ; break;
   case 'U': newtype = TYPE_USR; break;
+#ifdef CONFIG_CVT
+  case 'V': newtype = TYPE_CVT; break;
+#endif
   default:
     set_error(ERROR_SYNTAX_UNKNOWN);
     return;
   }
+
+#ifdef CONFIG_CVT
+  newtype |= inner;
+#endif
 
   if (parse_path(command_buffer+2, &path, &name, 0))
     return;
@@ -2843,12 +2956,37 @@ static void parse_convert(void) {
   path_t   path;
  uint8_t *name, *srcname;
   cbmdirent_t dent;
+#ifdef CONFIG_CVT
+  uint8_t  geosconv = 0;
+  uint8_t *conv;
+#endif
 
   clean_cmdbuffer();
 
   /* EC:foo        -> convert to TMP<n> */
   /* EC:foo=TMP123 -> convert TMP123 back to foo */
   srcname = ustrchr(command_buffer, '=');
+
+#ifdef CONFIG_CVT
+  /* EC:foo,C -> convert the GEOS file foo into a CVT  */
+  /* EC:foo,G -> convert the CVT foo into the GEOS file */
+  /* That is done by the file system, as change_type.   */
+  conv = ustrrchr(command_buffer, ',');
+  if (conv != NULL) {
+    *conv++ = 0;
+    if (srcname != NULL || conv[1]) {
+      set_error(ERROR_SYNTAX_UNKNOWN);
+      return;
+    }
+    switch (*conv) {
+    case 'C': geosconv = CHTYPE_CONVERT | TYPE_CVT; break;
+    case 'G': geosconv = CHTYPE_CONVERT | TYPE_DEL; break;
+    default:
+      set_error(ERROR_SYNTAX_UNKNOWN);
+      return;
+    }
+  }
+#endif
   if (srcname == NULL) {
     /* Convert away: look up the file itself */
     if (parse_path(command_buffer+2, &path, &name, 0))
@@ -2863,6 +3001,12 @@ static void parse_convert(void) {
       return;
 
     set_error(ERROR_OK);
+#ifdef CONFIG_CVT
+    if (geosconv) {
+      change_type(&path, &dent, geosconv);
+      return;
+    }
+#endif
     convert_file(&path, &dent, NULL);
   } else {
     uint8_t *dstname;
@@ -2932,6 +3076,15 @@ void parse_doscommand(void) {
     set_error(ERROR_SYNTAX_UNABLE);
     return;
   }
+
+#ifdef CONFIG_CVT
+  /* A record selected with P on channel 15 is for the next open or copy, */
+  /* any other command drops it (CP and CD too, a copy C uses it).       */
+  if (!(command_buffer[0] == 'P' && (command_buffer[1] & 0x0f) == 15) &&
+      !(command_buffer[0] == 'C' && command_buffer[1] != 'P' &&
+        command_buffer[1] != 0xd0 && command_buffer[1] != 'D'))
+    record_select = RECSEL_NONE;
+#endif
 
   /* Send command to display */
   display_doscommand(command_length, command_buffer);

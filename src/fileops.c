@@ -116,12 +116,16 @@ const PROGMEM uint8_t filetypes[] = {
 #ifdef CONFIG_D80D82
   '8','0',' ', // 12
   '8','2',' ', // 13
-#elif defined(CONFIG_D67)
+#elif defined(CONFIG_D67) || defined(CONFIG_CVT)
   '?','?','?', // 12
   '?','?','?', // 13
 #endif
-#ifdef CONFIG_D67
+#ifdef CONFIG_CVT
+  'C','V','T', // 14 = TYPE_CVT
+#elif defined(CONFIG_D67)
   '?','?','?', // 14
+#endif
+#ifdef CONFIG_D67
   '6','7',' ', // 15 = TYPE_D67 (partition directory)
 #endif
 };
@@ -855,6 +859,21 @@ static uint8_t free_unopened_buffer(buffer_t *buf) {
   return 0;
 }
 
+#ifdef CONFIG_CVT
+uint8_t record_select = RECSEL_NONE;
+
+/* Open flags for an open for reading: the selected record, if any. */
+/* It is used up by that.                                            */
+static uint8_t take_record_select(void) {
+  uint8_t flags = 0;
+
+  if (record_select != RECSEL_NONE)
+    flags = OPENFLAG_RECORD | record_select;
+  record_select = RECSEL_NONE;
+  return flags;
+}
+#endif
+
 /**
  * file_open_previous - reopens the last opened file
  *
@@ -872,7 +891,11 @@ void file_open_previous(void) {
   buf->secondary = 0;
 
   display_filename_read(path.part, CBM_NAME_LENGTH, dent.name);
+#ifdef CONFIG_CVT
+  open_read(&path, &dent, buf, take_record_select());
+#else
   open_read(&path, &dent, buf, 0);
+#endif
   if (free_unopened_buffer(buf))
     previous_file_dirent.name[0] = 0;
 }
@@ -934,6 +957,9 @@ void file_open(uint8_t secondary) {
   enum open_modes mode = OPEN_READ;
   uint8_t filetype = TYPE_DEL;
   uint8_t implicit_type = 0;
+#ifdef CONFIG_CVT
+  uint8_t openflags = 0;
+#endif
 
   /* check for a single * to load the previous file */
   if (secondary         == 0 &&
@@ -974,6 +1000,12 @@ void file_open(uint8_t secondary) {
       mode = OPEN_MODIFY;
       break;
 
+#ifdef CONFIG_CVT
+    case 'V': /* deliver the file as a GEOS CVT stream */
+      openflags |= OPENFLAG_CVT;
+      break;
+#endif
+
     case 'D': /* DEL */
       filetype = TYPE_DEL;
       break;
@@ -1006,6 +1038,22 @@ void file_open(uint8_t secondary) {
     load_directory(secondary);
     return;
   }
+
+#ifdef CONFIG_CVT
+  /* A record selected with P on channel 15 is for this open, if it reads */
+  /* (the directory above leaves it alone: it is listed before a copy).   */
+  /* Secondary 0 always reads, 1 always writes.                           */
+  if (secondary == 0 ||
+      (secondary != 1 && mode != OPEN_WRITE && mode != OPEN_APPEND &&
+       mode != OPEN_MODIFY)) {
+    uint8_t rec = take_record_select();
+    if (rec)
+      openflags = rec;
+  }
+#  ifdef RECSEL_CLEAR_ON_WRITE
+  record_select = RECSEL_NONE;
+#  endif
+#endif
 
   /* Parse path+partition numbers */
   uint8_t *fname;
@@ -1053,7 +1101,11 @@ void file_open(uint8_t secondary) {
   }
 
   /* If match found is a REL... */
-  if(!res && (dent.typeflags & TYPE_MASK) == TYPE_REL) {
+  if(!res && (dent.typeflags & TYPE_MASK) == TYPE_REL
+#ifdef CONFIG_CVT
+     && !openflags      /* with V it is read like any other file, as a CVT */
+#endif
+    ) {
     /* requested type must be REL or DEL */
     if(filetype != TYPE_REL && filetype != TYPE_DEL) {
       set_error(ERROR_FILE_TYPE_MISMATCH);
@@ -1089,6 +1141,19 @@ void file_open(uint8_t secondary) {
     if (filetype == TYPE_DEL)
       filetype = TYPE_SEQ;
   }
+#ifdef CONFIG_CVT
+  /* A CVT is read, or written to a new file in one go. Appending or    */
+  /* modifying would break the structure, ",L" would create a REL file. */
+  if (openflags) {
+    if (mode == OPEN_APPEND || mode == OPEN_MODIFY || filetype == TYPE_REL) {
+      set_error(ERROR_SYNTAX_UNABLE);
+      return;
+    }
+    if (mode == OPEN_WRITE)
+      filetype = TYPE_CVT;
+  }
+#endif
+
   if (mode == OPEN_READ)
     DS_LOAD(command_buffer);
   if (mode == OPEN_WRITE) {
@@ -1177,7 +1242,11 @@ void file_open(uint8_t secondary) {
     /* The behaviour on FAT is different to original hardware, where modify */
     /* only allows to read files which haven't been properly closed.        */
     display_filename_read(path.part,CBM_NAME_LENGTH,dent.name);
+#ifdef CONFIG_CVT
+    open_read(&path, &dent, buf, (mode == OPEN_MODIFY) | openflags);
+#else
     open_read(&path, &dent, buf, (mode == OPEN_MODIFY));
+#endif
     break;
 
   case OPEN_WRITE:

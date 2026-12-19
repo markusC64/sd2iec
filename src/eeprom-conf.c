@@ -63,6 +63,7 @@ uint8_t rom_filename[ROM_NAME_LENGTH+1];
  * @menu_system_enabled : the buttons control the menu or set the device address
  * @lcd_contrast, @lcd_brightness : settings of the on-board display
  * @oled_dim   : seconds until the OLED dims, 0 always off, 255 always on
+ * @flags2     : subset of globalflags2 (XEC+/XEC-)
  *
  * This is the data structure for the contents of the EEPROM.
  *
@@ -90,6 +91,9 @@ static EEMEM struct {
 #endif
 #ifdef CONFIG_LCD_WS0010
   uint8_t  oled_dim;
+#endif
+#ifdef CONFIG_CVT
+  uint8_t  flags2;
 #endif
 } __attribute__((packed)) storedconfig;
 
@@ -258,6 +262,14 @@ void read_configuration(void) {
     oled_dim_time = eeprom_read_byte(&storedconfig.oled_dim);
 #endif
 
+#ifdef CONFIG_CVT
+  /* the struct starts at EEPROM address 0, so the address is the offset */
+  if (size > (uintptr_t)&storedconfig.flags2) {
+    tmp = eeprom_read_byte(&storedconfig.flags2);
+    globalflags2 = (globalflags2 & (uint8_t)~CVT_FSNAME) | (tmp & CVT_FSNAME);
+  }
+#endif
+
   /* Prevent problems due to accidental writes */
   eeprom_safety();
 
@@ -304,6 +316,9 @@ void write_configuration(void) {
 #endif
 #ifdef CONFIG_LCD_WS0010
   eeprom_write_byte(&storedconfig.oled_dim, oled_dim_time);
+#endif
+#ifdef CONFIG_CVT
+  eeprom_write_byte(&storedconfig.flags2, globalflags2 & CVT_FSNAME);
 #endif
 
   /* Calculate checksum over EEPROM contents */

@@ -37,8 +37,9 @@
 
 /**
  * struct fileops_t - function pointers to file operations
- * @open_read   : open a file for reading
- * @open_write  : open a file for writing/appending
+ * @open_read   : open a file for reading, last parameter is a OPENFLAG_* mask
+ * @open_write  : open a file for writing/appending. The type may be TYPE_CVT (never
+ *                with append): A GEOS CVT is written in one go, see cvt.h
  * @open_rel    : open a relative file
  * @file_delete : delete a file
  * @disk_label  : read disk label (up to 17 bytes, 0-terminated)

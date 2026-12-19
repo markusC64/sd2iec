@@ -171,6 +171,15 @@ Supported commands:
   Copying REL files should work, but isn't tested well. Mixing REL and
   non-REL files in an append operation isn't supported.
 
+  With CONFIG_CVT, CCVT[partition][path]:targetname=sourcename copies
+  a file as a CVT: the source is read as if opened with ,V and the
+  target is written as if opened with ,V (see "GEOS files and CVT"
+  below). This copies GEOS files between disk images and FAT. A 1541
+  only looks at the C and treats CCVT as a normal copy.
+  If a VLIR record was selected with P on channel 15 before (see P),
+  a normal copy copies only that record of the first source file;
+  CCVT always copies whole files and drops the selection.
+
 - D
   Direct sector access, this is a command group introduced by sd2iec.
   Some Commodore drives use D for disk duplication between two drives
@@ -273,6 +282,26 @@ Supported commands:
   requests after EOI has been sent are ignored and result in timeouts
   until the file pointer is repositioned. The same is true for all
   read requests after seeking to EOF.
+
+  With CONFIG_CVT, P also reads single records of GEOS VLIR files (see
+  "GEOS files and CVT" below):
+
+  - On a channel opened with ,V an offset below 128 selects a VLIR
+    record (0-126): from then on the channel delivers only the data of
+    that record, the last byte with EOI. Another P selects another
+    record. Offsets from 128 on are positions in the file as above
+    (on FAT this ends the record mode; in a disk image a VLIR file has
+    no such positions, 31,SYNTAX ERROR).
+  - "P"+chr$(15)+chr$(record) on the command channel selects a record
+    for the next file that is opened for reading (or the next copy):
+    that open delivers only the data of the record, as if the file was
+    opened with ,V and positioned to the record. The selection is used
+    up by that open; any other command, and any open for writing,
+    drops it.
+
+  In both cases 64,FILE TYPE MISMATCH means the file is no VLIR file and
+  50,RECORD NOT PRESENT that the record does not exist. After such an
+  error the channel delivers a single CR.
 
 - N:
   This command will be ignored for DNP images unless the current directory
@@ -479,6 +508,13 @@ Supported commands:
              the file differs. This flag can be saved in the EEPROM using
              XW, the default value is disabled (-).
 
+  - XEC+/XEC- (only with CONFIG_CVT)
+             CVT files on FAT are listed with the name of the file on
+             FAT (XEC+) or with the name inside the CVT (XEC-). With
+             XEC-, renaming a CVT changes the name inside it, the FAT
+             file is renamed accordingly if possible. This flag can be
+             saved in the EEPROM using XW, the default is XEC-.
+
   - XInum    Switches the display mode for mountables files (i.e. disk images
              and M2I). num can be 0, in which case the file will be shown
              with its normal type in the directory or 1 which will show all
@@ -541,7 +577,7 @@ Supported commands:
              The fields come in this fixed order and end with a colon:
              E extension mode and hiding flag ("<" instead of the colon if
              locked by XEL), * 1581 style matching, ET strict file type,
-             I image display, N fast format, H hidden flag in images,
+             EC CVT names (CONFIG_CVT builds only), I image display, N fast format, H hidden flag in images,
              O OLED dim time (OLED builds only), R file name set by XR.
              Flags are + or -, numbers have two digits. The track
              indicates the current device address.
@@ -1078,6 +1114,62 @@ files, but creating new files and/or adding records to existing files
 may fail. REL files in disk images are not supported yet, only as files
 on a FAT medium. When x00 support is disabled the first byte of a REL
 file is assumed to be the record length.
+
+GEOS files and CVT:
+===================
+If the firmware was built with CONFIG_CVT, GEOS files can be stored on
+FAT as CVT files (the format of GEOS Convert, including the GeoConvert98
+format V2 and CVT files without INFO block). In disk images GEOS files
+are stored as GEOS files, as on a 1541, 1571 or 1581. The ,V open mode
+connects both: it delivers a file as a CVT, and a file written with ,V
+is a CVT.
+
+- CVT files on FAT
+  A file with the extension .CVT whose content is a valid CVT is shown
+  with the type and size of the original file and, with XEC- (the
+  default), with the name inside the CVT (see XEC). With XEC+ and
+  extension hiding the .CVT is removed from the FAT name. A .CVT file
+  that is not a valid CVT is a normal PRG file. A CVT whose name can't
+  be a FAT name gets the name of extension mode 5 (CONFIG_XE5 builds).
+
+  Opening a CVT normally behaves like a real drive: a sequential GEOS
+  file delivers only its data, a VLIR file can not be read this way.
+  ET:name,V turns a file into a CVT (renames it to .CVT), ET:name,P
+  turns a CVT into a normal PRG file containing the CVT. A shifted
+  letter (e.g. shifted P) changes the type inside the CVT, the type the
+  directory shows, and the file stays a CVT. An x00 file can't become a
+  CVT, its header is in the way (64,FILE TYPE MISMATCH).
+
+- The ,V open mode
+  OPEN 2,8,2,"NAME,V" delivers the file as a CVT stream: a CVT on FAT as
+  it is stored; any other file on FAT and any file in a disk image as if
+  it was stored as a CVT (the signature block, INFO block and RECORD
+  block are created from the directory entry and the GEOS sectors).
+  Files of all types can be read this way, including REL files.
+
+  OPEN 2,8,2,"NAME,V,W" writes a CVT: on FAT it is stored as NAME.CVT,
+  the content is not checked. In a disk image it is written as a PRG
+  file and converted into the GEOS file when it is closed; the file then
+  gets the name, date and flags from the CVT. If the conversion is not
+  possible the PRG file is kept and the error channel says why.
+  Appending (,A), modifying (,M) and REL files (,L) are not possible
+  with ,V (31,SYNTAX ERROR). M2I images and the EEPROM file system have
+  no CVT support (31,SYNTAX ERROR).
+
+- VLIR records
+  Single records of a VLIR file can be read with P, either on a channel
+  opened with ,V or by selecting the record with P on channel 15 before
+  the file is opened or copied (see P).
+
+- Conversion and copying
+  CCVT copies files as CVT, e.g. from a disk image to FAT and back (see
+  C). In a disk image, EC:name,C converts the GEOS file into a CVT that
+  is stored as a PRG file of the same name, EC:name,G converts such a
+  PRG file back into the GEOS file. Both are done in place in the image,
+  only one or two sectors are allocated or freed. A CVT with additional
+  sectors behind the last VLIR record is regarded as damaged and is not
+  converted. On FAT, ,C and ,G are not possible (31,SYNTAX ERROR), a CVT
+  file on FAT already is that form.
 
 READ/WRITE support:
 ===================

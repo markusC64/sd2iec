@@ -218,6 +218,10 @@ void set_error_ts(uint8_t errornum, uint8_t track, uint8_t sector) {
       msg = appendnumber(msg, (brace_mode >> XEB_WRITE_SHIFT) & 1);
       msg = appendbool(msg, 0, brace_mode & XEB_READ);
 #endif
+#ifdef CONFIG_CVT
+      *msg++ = 'E';
+      msg = appendbool(msg, 'C', globalflags2 & CVT_FSNAME);
+#endif
 
       *msg++ = 'I';
       msg = appendnumber(msg, image_as_dir);

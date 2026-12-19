@@ -26,12 +26,24 @@
 #ifndef FLAGS_H
 #define FLAGS_H
 
+/* Optional features with flags in globalflags2 */
+#if defined(CONFIG_CVT)
+#  define NEED_GLOBALFLAGS2
+#endif
+
 #ifdef __AVR__
 /* GPIOR0 is a bit-addressable register reserved for user data */
 #  define globalflags (GPIOR0)
+#  ifdef NEED_GLOBALFLAGS2
+/* GPIOR1 is not bit-addressable, but still cheaper than a variable */
+#    define globalflags2 (GPIOR1)
+#  endif
 #else
 /* Global flags, variable defined in doscmd.c */
 extern uint8_t globalflags;
+#  ifdef NEED_GLOBALFLAGS2
+extern uint8_t globalflags2;
+#  endif
 #endif
 
 /** flag values **/
@@ -47,6 +59,11 @@ extern uint8_t globalflags;
 #define POSTMATCH        (1<<4)
 #define FASTFORMAT       (1<<6)
 #define D64_WITH_HIDDEN  (1<<7)
+
+/* globalflags2: flags of optional features, globalflags has no free bit */
+#define CVT_FSNAME       (1<<0) /* XEC+: CVT files are listed with the name of */
+                                /* the file system, not with the name inside   */
+                                /* the CVT. Saved by XW (CONFIG_CVT)           */
 
 /* Disk image-as-directory mode, defined in fileops.c */
 extern uint8_t image_as_dir;

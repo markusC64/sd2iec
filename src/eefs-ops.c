@@ -31,6 +31,7 @@
 #include "eeprom-fs.h"
 #include "errormsg.h"
 #include "fatops.h"
+#include "fileops.h"
 #include "led.h"
 #include "parser.h"
 #include "ustring.h"
@@ -221,6 +222,14 @@ static void eefs_open_read(path_t *path, cbmdirent_t *dent, buffer_t *buf, uint8
   (void)path;
   (void)modify;
 
+#ifdef CONFIG_CVT
+  /* ,V and VLIR records: not here */
+  if (modify & (OPENFLAG_CVT | OPENFLAG_RECORD)) {
+    set_error(ERROR_SYNTAX_UNABLE);
+    return;
+  }
+#endif
+
   eefs_error_t res;
 
   repad_filename(dent->name);
@@ -243,7 +252,15 @@ static void eefs_open_read(path_t *path, cbmdirent_t *dent, buffer_t *buf, uint8
 static void eefs_open_write(path_t *path, cbmdirent_t *dent, uint8_t type,
                             buffer_t *buf, uint8_t append) {
   (void)path;
+
+#ifdef CONFIG_CVT
+  if (type == TYPE_CVT) {
+    set_error(ERROR_SYNTAX_UNABLE);
+    return;
+  }
+#else
   (void)type;
+#endif
 
   eefs_error_t res;
 

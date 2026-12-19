@@ -53,6 +53,19 @@
 /* Internal file type used to force files without header on FAT (for M2I) */
 #define TYPE_RAW 15
 
+/* Pseudo type for change_type (ET:name,V): the file is a GEOS CVT. It is */
+/* the index of "CVT" in filetypes[], a file never has this type.         */
+#define TYPE_CVT 14
+
+/* Flag in the newtype of change_type: the type inside the file is meant, if */
+/* it has one (a CVT). A file system without that ignores (masks) the flag.  */
+#define CHTYPE_INNER 0x80
+
+/* Flag in the newtype of change_type: not a new type, but convert the file  */
+/* (EC:name,C/G). With TYPE_CVT: GEOS file -> CVT, with TYPE_DEL: CVT ->     */
+/* GEOS file. A file system that can't do that sets error 31.                */
+#define CHTYPE_CONVERT 0x40
+
 #ifdef CONFIG_D67
 /* Partition directory: type of a D67 image, the last entry of          */
 /* filetypes[] (12 to 14 are taken or reserved). Never a file type.     */
@@ -147,6 +160,9 @@ typedef enum {
   OPSTYPE_M2I,
   OPSTYPE_DXX,
   OPSTYPE_EEFS
+#ifdef CONFIG_CVT
+  , OPSTYPE_FAT_CVT /* GEOS CVT file, can never be a disk image */
+#endif
 } opstype_t;
 
 /**
