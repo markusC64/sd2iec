@@ -822,7 +822,7 @@ void handle_ieee488(void) {
     else if (cmd == IEEE_UNTALK)          // UNTALK
       ieee488_Untalk();
     else if (cmd3 == IEEE_LISTEN) {       // LISTEN
-      if (md_is_address(Device)) {
+      if (md_is_address(Device) && !md_is_lp(md_find(Device))) {
         md_select(md_find(Device));
         uart_puts_P(PSTR("LSN\r\n"));
         ieee488_ListenActive = Device;
@@ -831,7 +831,7 @@ void handle_ieee488(void) {
         ieee488_TalkingDevice = 0;
       }
     } else if (cmd3 == IEEE_TALK) {       // TALK
-      if (md_is_address(Device)) {
+      if (md_is_address(Device) && !md_is_lp(md_find(Device))) {
         md_select(md_find(Device));
         uart_puts_P(PSTR("TLK\r\n"));
         ieee488_TalkingDevice = Device;

@@ -32,6 +32,7 @@ All together:
 - D67 disk images (2040/3040 with DOS 1), build option `CONFIG_D67`, the same format as in NODISKEMU
 - GEOS files as CVT on FAT, the `,V` open mode, `CCVT` and single VLIR records with `P`, build option `CONFIG_CVT`, see [GEOS files and CVT](#geos-files-and-cvt)
 - Drive identity: a D64/D71/D81 answers `M-R` as a 1541/1571/1581 with its own rom file, `XR=` forces one, build option `CONFIG_MD_IDENT`, see [Drive identity](#drive-identity)
+- LP devices: an address records everything sent to it in a file, like a printer, build option `CONFIG_MD_LP`
 - Container images (D1M, D2M, D4M, RL as tech preview, DHD) as devices with all their partitions, build options `CONFIG_MD_CONTAINERS` and `CONFIG_MD_DHD`
 - Multiple drives: up to 8 bus addresses with their own drives (directories or disk images), set up in `DRIVES.CFG` or with `XV`, build option `CONFIG_MULTIDRIVE`, see [Multiple drives](#multiple-drives)
 - `E?:name` shows what a file physically is: type extension, x00, CVT, long and 8.3 name, and whether the name is the one sd2iec would write
@@ -134,6 +135,7 @@ With JiffyDOS X commands need quotes, `@"XE5"`: `@X` is a JiffyDOS command (dest
 | `XR:name` / `XR` | File for `M-R` emulation / disable it. A ROM image of a 1541, 1571 or 1581, headers are skipped, name up to 16 characters. It is searched in the current directory, in the root of the current partition and in the root of the first partition. Answers `M-R` from `$8000` to `$FFFF`, the internal table is used if the file is missing or unreadable. Needed where detection reads large parts of the ROM (GEOS), lowers fastloader compatibility, most fastloaders accept only the 1541 variant.<br>With `CONFIG_MD_IDENT` one file per identity instead, see [Drive identity](#drive-identity). | yes | none |
 | `XV+a:d=path` | Only with `CONFIG_MULTIDRIVE`. Sets up drive `d` of device `a` with a directory or disk image, written like a line of `DRIVES.CFG`, see [Multiple drives](#multiple-drives). Address 0 is the own address. A relative path starts in the current directory of the device that gets the command. A new address creates the device. | no | |
 | `XV+a:*=path`, `XV+!a:*=path` | Only with `CONFIG_MD_CONTAINERS`. Sets up device `a` with all partitions of a container image (D1M, D2M, D4M, RL as tech preview, DHD with `CONFIG_MD_DHD`), see [Container images](#container-images). With `!` the partitions there are drives for, otherwise all or none (`70,NO CHANNEL`). | no | |
+| `XV+a:LP=path,t` | Only with `CONFIG_MD_LP`. Makes address `a` an LP device that records everything sent to it in the file `path` (type `,S` default, `,P`, `,U`), see [LP devices](#lp-devices). | no | |
 | `XV-a:d`, `XV-a`, `XV-` | Only with `CONFIG_MULTIDRIVE`. Deletes drive `d` of device `a`, device `a`, or all devices: sd2iec is a single drive again. | no | |
 | `XVL`, `XVL:name` | Only with `CONFIG_MULTIDRIVE`. Reads `DRIVES.CFG`, or another file in the root of the first partition, now, also with `XVA-`. All files are closed first. | no | |
 | `XVA+` / `XVA-` | Only with `CONFIG_MULTIDRIVE`. Read `DRIVES.CFG` at power-on and after a card change, or not. Skipping the EEPROM settings at power-on acts as `XVA-`. | yes | on |
@@ -213,6 +215,10 @@ A device with drive 0 is a CBM DOS 2 drive (single, or dual with drive 0 and 1, 
 With `CONFIG_MD_CONTAINERS` (needs `CONFIG_MULTIDRIVE`) a device can be a CMD drive with all partitions of a container image: D1M, D2M, D4M of the CMD FD-2000/FD-4000, RL of the CMD RAMLink, and with `CONFIG_MD_DHD` also DHD of the CMD HD. The drive is `*`: `10:* = //GAMES/COLLECTION.D4M` in `DRIVES.CFG` or `XV+10:*=//GAMES/COLLECTION.D4M`. Every partition of the types 1541, 1571, 1581 and native becomes a drive with its partition number, `$=P` lists them with the names of the table. A `!` in front of the address mounts as many partitions as there are drives, without it the container is mounted completely or not at all. A partition behaves like a disk image of its type and cannot grow beyond its end. DHD partitions may lie beyond 16 MB, that costs 2 bytes of RAM per drive.
 
 RL is a tech preview: only the plain RAMLink layout is recognized, RLXL images are not supported.
+
+### LP devices
+
+With `CONFIG_MD_LP` (needs `CONFIG_MULTIDRIVE`) an address can be an LP device: like a printer or plotter it only listens, everything sent to it is appended to a file on the card. sd2iec only records the bus, a program on a computer that knows the printer can turn it into a picture or text. `4:LP = //PRINT/LOG,S` in `DRIVES.CFG` or `XV+4:LP=//PRINT/LOG,S`. The file is created or appended to and follows the `XE` mode. A `00` byte starts an event: `00 00` a data byte 0, `00 01 hh ll` a pause in seconds, `00 02 y m d h n s` date and time (with a clock), `00 03` reopened, `00 05 C P R T v` start of a new file, `00 60+n` LISTEN with secondary address n, `00 70` LISTEN without secondary address, `00 e0+n` CLOSE, `00 f0+n` OPEN and its name; every LISTEN and CLOSE writes its code (format version 2). Two seconds after the last byte the data is written to the card. IEC only, on the IEEE-488 bus an LP address is ignored. Details in `README`.
 
 ### Drive identity
 

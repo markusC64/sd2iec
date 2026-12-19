@@ -94,6 +94,10 @@ typedef struct {
   uint16_t table;             /* partition table of a container device */
                               /*   in 256 byte blocks, 0 = none         */
 #endif
+#ifdef CONFIG_MD_LP
+  uint8_t lp;                 /* an LP device: it only listens and     */
+                              /*   records everything in a file (lp.c) */
+#endif
 } md_device_t;
 
 #ifdef CONFIG_MULTIDRIVE
@@ -221,7 +225,14 @@ static inline uint8_t md_dev_address(uint8_t idx) {
 /* Non-zero if a bus address belongs to one of the devices */
 #define md_is_address(a) (md_find(a) != MD_NO_DEVICE)
 
+#ifdef CONFIG_MD_LP
+/* Non-zero if device idx is an LP device */
+static inline uint8_t md_is_lp(uint8_t idx) {
+  return idx < MD_MAX_DEVICES && md_dev[idx].lp;
+}
+#else
 #  define md_is_lp(idx) 0
+#endif
 
 /* Non-zero if a bus address belongs to one of the drives, not to an */
 /* LP device                                                         */

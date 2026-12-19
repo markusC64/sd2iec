@@ -1,0 +1,257 @@
+The recording file of LP devices
+================================
+
+This describes the file that an LP device writes (build option
+CONFIG_MD_LP). It is meant for people who write a program that turns
+such a recording into what a printer or plotter would have produced.
+How to set up an LP device is described in README, section "LP devices".
+
+The format is the same in all firmwares that have LP devices:
+
+  - sd2iec, markusC64 fork (branch devel):  IEC bus
+  - petSD+ firmware of the markusC64 fork, based on NODISKEMU
+    (branches testingPetSD+ and develPetSD+):  IEC and IEEE-488 bus
+  - sd2iec, pulchart fork, with the LP patches:  IEC bus, an LP address
+    is ignored on the IEEE-488 bus
+
+The bus makes no difference to the file: the codes below are the same
+whether a byte came over IEC or IEEE-488. The format is defined in
+src/lp.h (LP_VERSION); a firmware that changes it must change the
+version byte. This document describes version 2, section 8 lists what
+differs in version 1.
+
+
+1. What is recorded
+-------------------
+An LP device only listens. It records the data bytes the computer sends
+to it, in the order they arrive, and around them what happened on the
+bus: which secondary address the bytes came with, OPEN, CLOSE, pauses
+and the time. It does not interpret anything: no printer emulation, no
+character conversion, no page handling. The bytes are exactly the ones
+on the bus (PETSCII text, control codes, graphics data, ...).
+
+Every LISTEN of the device and every CLOSE is recorded, also when no
+data follows. (An OPEN without file name, e.g. OPEN 4,4,7, sends nothing
+to the device, so there is nothing to record.)
+
+Not recorded:
+  - UNLISTEN, and the other ATN commands as such; LISTEN, OPEN and CLOSE
+    appear as the events below
+  - EOI (the end marker of the last byte of a transfer)
+  - on the IEEE-488 bus, a LISTEN without secondary address that is not
+    followed by data (it cannot be told from nothing there)
+
+Everything goes into one file. The firmware never starts a new file by
+itself and never shortens it: after CLOSE, after a pause, after power-on
+or a card change, the recording is appended to the same file.
+
+
+2. The file on the card
+-----------------------
+The file is a normal Commodore file in a FAT directory (never inside a
+disk image), of type SEQ (default), PRG or USR. It is written like a
+file opened with OPEN ...,A from the computer, so it follows the file
+extension mode (XE) of the firmware like every other file:
+
+  - with an x00 extension (.S00, .P00, .U00) the file starts with the
+    26 byte PC64 header:
+       offset  0  8 bytes  "C64File" and a 0 byte
+       offset  8 16 bytes  Commodore file name, PETSCII, padded with 0
+       offset 24  1 byte   0
+       offset 25  1 byte   record length, 0 here
+    The recording starts at offset 26.
+  - with a type extension (.SEQ, .PRG, .USR) or without extension the
+    recording starts at offset 0.
+
+A reader should check for "C64File\0" at offset 0 and skip 26 bytes if
+it is there. A PRG file has no load address: the recording itself is
+the content.
+
+From the computer the file can be read like any file, e.g. with a drive
+on the same card.
+
+
+3. Structure of the recording
+-----------------------------
+The recording is a stream of bytes. A byte 0x00 is an escape: it starts
+an event, the byte after it is the event code. Every other byte is a
+data byte. A data byte 0x00 is written as 00 00.
+
+The length of an event follows from its code alone, so a reader can
+skip codes it does not know:
+
+  Code       Further bytes   Meaning
+  ---------  --------------  ----------------------------------------
+  00         none            data byte 0x00
+  01         hh ll           pause (see 4.3)
+  02         y m d h n s     date and time (see 4.4)
+  03         none            recording continues in an existing file
+  04         none            reserved
+  05         C P R T v       start of a new file, v = format version
+  06..0f     none            reserved
+  10..3f     l, then l bytes reserved
+  40..5f     none            reserved
+  60+n       none            the following data came on secondary
+                             address n (n = 0..15)
+  70         none            the following data came without a
+                             secondary address
+  71..7f     none            reserved
+  80..df     none            reserved
+  e0+n       none            CLOSE of secondary address n
+  f0+n       none            the following data is the file name of an
+                             OPEN of secondary address n
+
+Codes 04 and 06..0f, 40..5f, 71..7f, 80..df have no further bytes,
+codes 10..3f have a length byte and that many bytes. Version 1 uses
+none of the reserved codes.
+
+
+4. The events in detail
+-----------------------
+
+4.1 Start of the file: 00 05 'C' 'P' 'R' 'T' v
+
+A new file begins with the bytes 00 05 43 50 52 54 02 (version 2). This
+is also the way to recognize a recording. If the firmware has a clock,
+a time event 00 02 follows right away.
+
+A file that existed already when the device started to write (power-on,
+card change, the device set up again with XV, a write error before)
+gets 00 03 instead, also followed by the time if there is a clock. So a
+file contains exactly one 00 05, at its start, and 00 03 at every point
+where the recording was interrupted.
+
+4.2 Bus phases: 00 60+n, 00 70, 00 f0+n, 00 e0+n
+
+Each of these codes stands for one bus phase (one LISTEN or CLOSE of
+the device); the data bytes up to the next such code came with it:
+
+  00 60+n   LISTEN with secondary address n, then its data. This is what
+            PRINT#, CMD and the like send after OPEN lf,dev,n.
+  00 70     LISTEN without secondary address, then its data.
+  00 f0+n   OPEN on secondary address n: the data bytes that follow are
+            the file name, e.g. the "TEXT" of OPEN 4,4,7,"TEXT".
+  00 e0+n   CLOSE of secondary address n. No data belongs to it.
+
+Every LISTEN writes its code, also when the one before had the same
+secondary address and also when no data follows. So two PRINT# on the
+same channel give two 00 60+n, and a reader can apply whatever a printer
+does at the start of a transfer (e.g. reset the character set) exactly
+where the real bus had a new LISTEN. Pauses (00 01) and times (00 02)
+come in front of the code of the phase they precede and do not end it.
+
+The secondary address carries what a Commodore printer uses it for
+(e.g. on the 1525 and MPS 801/803: 0 upper case/graphics, 7 lower
+case/upper case); its meaning depends on the printer the reader
+emulates. The file only says which one was used.
+
+4.3 Pause: 00 01 hh ll
+
+A pause of at least one second between two events is written in front
+of the second one (in front of its phase code), as the number of whole
+seconds, high byte first (hh*256+ll). 65535 means at least 65535
+seconds. If the firmware has a clock, a time event follows. No pause is
+written in front of 00 03: the time event there shows how long the
+interruption was.
+
+A reader can use pauses to separate print jobs, e.g. to start a new
+page or a new output file after a pause of some seconds.
+
+4.4 Time: 00 02 y m d h n s
+
+Date and time from the clock of the device, six bytes:
+  y  years since 1900 (126 = 2026)
+  m  month, 1..12
+  d  day of the month, 1..31
+  h  hour, 0..23
+  n  minute, 0..59
+  s  second, 0..59
+It is written after 00 05, after 00 03 and after every pause, and only
+if the device has a working clock (RTC). Without a clock the file has no
+time events at all.
+
+
+5. Example
+----------
+A new file, device with a clock, on 19 December 2026 at 19:42:00:
+
+  OPEN 4,4,7          (no file name: the computer sends nothing)
+  PRINT#4,"HELLO"
+  CLOSE 4
+
+gives
+
+  00 05 43 50 52 54 02     start of a new file, version 2
+  00 02 7e 0c 13 13 2a 00  2026-12-19 19:42:00
+  00 67                    LISTEN on secondary address 7
+  48 45 4c 4c 4f 0d        "HELLO" and RETURN
+  00 e7                    CLOSE of secondary address 7
+
+Ten seconds later, OPEN 4,4,7:PRINT#4,CHR$(0);"A":CLOSE 4 appends
+
+  00 01 00 0a              pause of 10 seconds
+  00 02 7e 0c 13 13 2a 0a  19:42:10
+  00 67                    LISTEN on secondary address 7
+  00 00 41 0d              0x00, "A", RETURN
+  00 e7                    CLOSE
+
+PRINT#4,"A";:PRINT#4,"B" without a pause between them gives
+00 67 41 00 67 42 0d: two LISTENs on the same channel.
+
+After switching off and on, the next phase starts with 00 03 and the
+time, then its code.
+
+
+6. Reading a recording
+----------------------
+A sketch of a reader:
+
+  skip a PC64 header if the file starts with "C64File\0"
+  expect 00 05 'C' 'P' 'R' 'T', read the version byte v
+  channel = none
+  loop over the bytes:
+    b != 00:  data byte b for the current channel
+    b == 00:  read code c
+      c == 00          data byte 0x00 for the current channel
+      c == 01          read 2 bytes: pause
+      c == 02          read 6 bytes: time
+      c == 03          recording interrupted, channel = none
+      c == 05          read 5 bytes (only at the start)
+      c == 60..6f      new LISTEN, channel = secondary address c-0x60
+      c == 70          new LISTEN, channel = no secondary address
+      c == e0..ef      CLOSE of secondary address c-0xe0, channel = none
+      c == f0..ff      OPEN, channel = its file name, sa c-0xf0
+      c == 10..3f      read length l, skip l bytes
+      otherwise        reserved, no further bytes
+
+The end of the file can come anywhere between two transfers; a file that
+ends in the middle of an event was cut by switching off within the two
+seconds before the data reached the card, the incomplete event can be
+ignored.
+
+On Linux, a line for magic(5) makes file(1) recognize a recording that
+has no PC64 header:
+
+  0  string  \x00\x05CPRT  sd2iec LP recording
+  >6 byte    x             \b, version %d
+
+
+7. When data reaches the card
+-----------------------------
+The data is collected in a buffer of the firmware and written to the
+card two seconds after the last byte, and whenever the buffer is full.
+Switching off within these two seconds loses the end of the recording;
+switching off later loses nothing. A write error (card full, write
+protected) lights the error LED and loses the data of that transfer;
+the next transfer tries again and starts with 00 03.
+
+
+8. Format version 1
+-------------------
+Version 1 (00 05 C P R T 01) has the same codes, but wrote a phase code
+only when it differed from the last one written, and only when data
+came: two transfers on the same secondary address look like one, and a
+LISTEN without data left no trace. Two CLOSEs of the same
+secondary address in a row were recorded once. A reader of version 1
+keeps the last code as the channel and cannot tell where a new LISTEN
+began. Everything else is the same in both versions.
