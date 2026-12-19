@@ -270,6 +270,9 @@ CONFIG_XE5=y
 #CONFIG_MD_DHD=y
 # LP devices: an address records everything sent to it, "4:LP = //PRINT/LOG"
 #CONFIG_MD_LP=y
+# D<dst>=<src>: copy the disk image of one drive onto another of the same
+# type and size (the duplicate command of the CBM dual drives)
+#CONFIG_CMD_DUPLICATE=y
 
 # disable SD support
 # (the build system assumes that everything uses SD unless you enable this)
