@@ -296,40 +296,7 @@ static void pet2asc(uint8_t *buf) {
   }
 }
 
-#ifdef CONFIG_XE5
-/* Longest long name used by the modes before 5, longer ones show their 8.3 name */
-#ifdef CONFIG_LCD_DISPLAY
-#define LFN_LEGACY_MAX 32
-#else
-#define LFN_LEGACY_MAX 20
-#endif
-
-/* Longest encoded name in extension mode 5, a type suffix comes on top */
-#define XE5_NAME_MAX 41
-
-/* Buffer for the FAT name in extension mode 5: name, ".PRG" or "{}", NUL */
-static uint8_t xe5_name[XE5_NAME_MAX + 5];
-
 static const PROGMEM char devnames[] = "CONPRNAUXNULCOMLPT";
-
-/* Convert a hex digit to its value, returns false if it is none */
-static bool hex2bin(uint8_t c, uint8_t *out) {
-  if (c >= '0' && c <= '9')
-    *out = c - '0';
-  else if (c >= 'A' && c <= 'F')
-    *out = c - 'A' + 10;
-  else if (c >= 'a' && c <= 'f')
-    *out = c - 'a' + 10;
-  else
-    return false;
-
-  return true;
-}
-
-/* Convert the value of a nibble to a hex digit */
-static uint8_t bin2hex(uint8_t n) {
-  return n < 10 ? '0' + n : 'A' - 10 + n;
-}
 
 /* Check if the first len characters are a DOS device name, with or without extension */
 static bool is_reserved_name(const uint8_t *name, uint8_t len) {
@@ -352,6 +319,39 @@ static bool is_reserved_name(const uint8_t *name, uint8_t len) {
   }
 
   return false;
+}
+
+#ifdef CONFIG_XE5
+/* Longest long name used by the modes before 5, longer ones show their 8.3 name */
+#ifdef CONFIG_LCD_DISPLAY
+#define LFN_LEGACY_MAX 32
+#else
+#define LFN_LEGACY_MAX 20
+#endif
+
+/* Longest encoded name in extension mode 5, a type suffix comes on top */
+#define XE5_NAME_MAX 41
+
+/* Buffer for the FAT name in extension mode 5: name, ".PRG" or "{}", NUL */
+static uint8_t xe5_name[XE5_NAME_MAX + 5];
+
+/* Convert a hex digit to its value, returns false if it is none */
+static bool hex2bin(uint8_t c, uint8_t *out) {
+  if (c >= '0' && c <= '9')
+    *out = c - '0';
+  else if (c >= 'A' && c <= 'F')
+    *out = c - 'A' + 10;
+  else if (c >= 'a' && c <= 'f')
+    *out = c - 'a' + 10;
+  else
+    return false;
+
+  return true;
+}
+
+/* Convert the value of a nibble to a hex digit */
+static uint8_t bin2hex(uint8_t n) {
+  return n < 10 ? '0' + n : 'A' - 10 + n;
 }
 
 /* Check if the first len characters of name end in .PRG, .SEQ, .USR or .REL */
@@ -1267,6 +1267,8 @@ int8_t fat_readdir(dh_t *dh, cbmdirent_t *dent) {
   if (!finfo.lfn[0] ||
       ustrlen(finfo.lfn) > (xe5name ? _MAX_LFN_LENGTH : CBM_NAME_LENGTH+4)) {
 #else
+  const uint8_t braced = 0;
+
   if (!finfo.lfn[0] || ustrlen(finfo.lfn) > CBM_NAME_LENGTH+4) {
 #endif
     nameptr = finfo.fname;
