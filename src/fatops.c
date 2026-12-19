@@ -946,7 +946,7 @@ static uint8_t fat_file_close(buffer_t *buf) {
 /**
  * fat_copy_fast - copy the rest of a FAT file into another one (C command)
  * @src: buffer of the source, opened for reading, first block read
- * @dst: buffer of the destination, opened for writing, nothing in it
+ * @dst: buffer of the destination, opened for writing
  *
  * The C command moves 254 bytes at a time, which do not fit the 512 byte
  * sectors of the card: with the single sector buffer of FatFs every step
@@ -955,7 +955,9 @@ static uint8_t fat_file_close(buffer_t *buf) {
  * f_read/f_write through the largest run of free buffers instead, so
  * FatFs moves whole sectors directly and switches files once per run.
  * Returns 0 if copied, 1 on error, 2 if it does not apply (the caller
- * copies as usual then).
+ * copies as usual then). It does not apply while the buffer of the
+ * destination holds data (C:new=a,b with a copied as usual): f_write
+ * would put the rest of b in front of it.
  */
 uint8_t fat_copy_fast(buffer_t *src, buffer_t *dst) {
   FRESULT  res;
@@ -963,7 +965,7 @@ uint8_t fat_copy_fast(buffer_t *src, buffer_t *dst) {
   uint8_t  i, run = 0, best = 0, start = 0;
 
   if (src->refill != fat_file_read || dst->refill != fat_file_write ||
-      src->recordlen || dst->recordlen)
+      src->recordlen || dst->recordlen || dst->position != 2)
     return 2;
 
   /* the largest run of free buffers, at least two */
