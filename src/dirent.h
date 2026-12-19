@@ -53,6 +53,12 @@
 /* Internal file type used to force files without header on FAT (for M2I) */
 #define TYPE_RAW 15
 
+#ifdef CONFIG_D67
+/* Partition directory: type of a D67 image, the last entry of          */
+/* filetypes[] (12 to 14 are taken or reserved). Never a file type.     */
+#define TYPE_D67 15
+#endif
+
 /// Hidden is an unused bit on CBM
 #define FLAG_HIDDEN (1<<5)
 #define FLAG_RO     (1<<6)

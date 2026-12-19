@@ -29,6 +29,7 @@ All together:
 - D80 and D82 disk images (8050 and 8250) in all builds
 - `N:name.dnp,nnn` creates a DNP image (CMD native partition with subdirectories) with nnn tracks, 001 to 255
 - Partition listing filtered by image type, `$=P:*=N`
+- D67 disk images (2040/3040 with DOS 1), build option `CONFIG_D67`, the same format as in NODISKEMU
 
 ### Commands and names
 

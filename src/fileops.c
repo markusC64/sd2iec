@@ -116,6 +116,13 @@ const PROGMEM uint8_t filetypes[] = {
 #ifdef CONFIG_D80D82
   '8','0',' ', // 12
   '8','2',' ', // 13
+#elif defined(CONFIG_D67)
+  '?','?','?', // 12
+  '?','?','?', // 13
+#endif
+#ifdef CONFIG_D67
+  '?','?','?', // 14
+  '6','7',' ', // 15 = TYPE_D67 (partition directory)
 #endif
 };
 
@@ -278,6 +285,10 @@ static uint8_t pdir_refill(buffer_t* buf) {
       /* Use the correct partition type for Dxx images */
       dent.typeflags = (partition[buf->pvt.pdir.part].imagetype & D64_TYPE_MASK)
                        + TYPE_NAT - 1;
+#ifdef CONFIG_D67
+      if (dent.typeflags == D64_TYPE_D67 + TYPE_NAT - 1)
+        dent.typeflags = TYPE_D67;
+#endif
     } else {
       /* Anything else is "native" */
       dent.typeflags = TYPE_NAT;
@@ -510,6 +521,12 @@ static void load_directory(uint8_t secondary) {
             case '8':
               buf->pvt.pdir.filetype = TYPE_NAT + D64_TYPE_D81 - 1;
               break;
+
+#ifdef CONFIG_D67
+            case '6':
+              buf->pvt.pdir.filetype = TYPE_D67;
+              break;
+#endif
             }
 
             /* The system partition has no image type */
