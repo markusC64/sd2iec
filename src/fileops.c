@@ -28,6 +28,7 @@
 #include <string.h>
 #include "config.h"
 #include "buffers.h"
+#include "cmdlog.h"
 #include "d64ops.h"
 #include "dirent.h"
 #include "display.h"
@@ -912,6 +913,10 @@ void file_open(uint8_t secondary) {
   buffer_t *buf;
   uint8_t i = 0;
   uint8_t recordlen = 0;
+
+#ifdef CONFIG_CMD_LOG
+  cmdlog(CMDLOG_OPEN, secondary, command_buffer, command_length);
+#endif
 
   /* If the secondary is already in use, close the existing buffer */
   buf = find_buffer(secondary);

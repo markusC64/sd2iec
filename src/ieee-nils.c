@@ -43,6 +43,7 @@
 
 #include "uart.h"
 #include "buffers.h"
+#include "cmdlog.h"
 #include "d64ops.h"
 #include "diskchange.h"
 #include "diskio.h"
@@ -726,6 +727,10 @@ void ieee488_Unlisten(void) {
     datacrc = 0xffff;                   // filename in command buffer
     file_open(open_sa);
   }
+#ifdef CONFIG_CMD_LOG
+  if (command_received || open_active)
+    cmdlog_answer();
+#endif
   ieee488_ListenActive = command_received = open_active = false;
   command_length = 0;
 }
@@ -843,6 +848,9 @@ void handle_ieee488(void) {
     } else if (cmd4 == IEEE_CLOSE) {      // CLOSE
       if (ieee488_ListenActive) {
         printf("CLO %d\r\n", sa);
+#ifdef CONFIG_CMD_LOG
+        cmdlog(CMDLOG_CLOSE, sa, NULL, 0);
+#endif
         if (sa == 15) {
           free_multiple_buffers(FMB_USER_CLEAN);
           ieee488_TalkingDevice = 0;

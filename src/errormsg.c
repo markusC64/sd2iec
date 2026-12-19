@@ -222,6 +222,9 @@ void set_error_ts(uint8_t errornum, uint8_t track, uint8_t sector) {
       *msg++ = 'E';
       msg = appendbool(msg, 'C', globalflags2 & CVT_FSNAME);
 #endif
+#ifdef CONFIG_CMD_LOG
+      msg = appendbool(msg, 'K', globalflags2 & CMD_LOG_ON);
+#endif
 
       *msg++ = 'I';
       msg = appendnumber(msg, image_as_dir);

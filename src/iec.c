@@ -34,6 +34,7 @@
 #include "config.h"
 #include "atomic.h"
 #include "buffers.h"
+#include "cmdlog.h"
 #include "d64ops.h"
 #include "diskchange.h"
 #include "diskio.h"
@@ -755,6 +756,9 @@ void iec_mainloop(void) {
         iec_data.secondary_address = cmd & 0x0f;
         /* 1571 handles close (0xe0-0xef) here, so we do that too. */
         if ((cmd & 0xf0) == 0xe0) {
+#ifdef CONFIG_CMD_LOG
+          cmdlog(CMDLOG_CLOSE, iec_data.secondary_address, NULL, 0);
+#endif
           if (cmd == 0xef) {
             /* Close all buffers if sec. 15 is closed */
             if (free_multiple_buffers(FMB_USER_CLEAN)) {
@@ -876,6 +880,9 @@ void iec_mainloop(void) {
           datacrc = 0xffff;
           file_open(iec_data.secondary_address);
         }
+#ifdef CONFIG_CMD_LOG
+        cmdlog_answer();
+#endif
         command_length = 0;
         iec_data.iecflags &= (uint8_t)~COMMAND_RECVD;
       }

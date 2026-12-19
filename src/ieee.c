@@ -35,6 +35,7 @@
 #include "timer.h"
 #include "uart.h"
 #include "buffers.h"
+#include "cmdlog.h"
 #include "d64ops.h"
 #include "diskchange.h"
 #include "diskio.h"
@@ -564,6 +565,9 @@ static void cmd_handler (void)
       datacrc = 0xffff;                     /* Filename in command buffer */
       file_open(ieee_data.secondary_address);
     }
+#ifdef CONFIG_CMD_LOG
+    cmdlog_answer();
+#endif
     command_length = 0;
     ieee_data.ieeeflags &= (uint8_t) ~COMMAND_RECVD;
   } /* COMMAND_RECVD */
@@ -704,6 +708,9 @@ void ieee_mainloop(void) {
           /* ----- if we reach this, we're LISTENer or TALKer ----- */
         } else if ((cmd & 0xf0) == 0xe0) {                  /* CLOSE */
           ieee_data.secondary_address = cmd & 0x0f;
+#ifdef CONFIG_CMD_LOG
+          cmdlog(CMDLOG_CLOSE, ieee_data.secondary_address, NULL, 0);
+#endif
           uart_puts_p("CLOSE ");
           uart_puthex(ieee_data.secondary_address);
           uart_putcrlf();

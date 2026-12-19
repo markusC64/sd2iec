@@ -245,6 +245,12 @@ CONFIG_XE5=y
 # Does not fit into an ATmega644P.
 #CONFIG_CVT=y
 
+# Command log, a debugging aid
+# XK+ appends every command, OPEN and CLOSE with the answer of the error
+# channel to CMDLOG.TXT in the root directory of partition 0, XK- stops it.
+# Off at power-on.
+#CONFIG_CMD_LOG=y
+
 # disable SD support
 # (the build system assumes that everything uses SD unless you enable this)
 #CONFIG_NO_SD=y

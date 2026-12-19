@@ -27,7 +27,7 @@
 #define FLAGS_H
 
 /* Optional features with flags in globalflags2 */
-#if defined(CONFIG_CVT)
+#if defined(CONFIG_CVT) || defined(CONFIG_CMD_LOG)
 #  define NEED_GLOBALFLAGS2
 #endif
 
@@ -64,6 +64,8 @@ extern uint8_t globalflags2;
 #define CVT_FSNAME       (1<<0) /* XEC+: CVT files are listed with the name of */
                                 /* the file system, not with the name inside   */
                                 /* the CVT. Saved by XW (CONFIG_CVT)           */
+#define CMD_LOG_ON       (1<<1) /* XK+: bus commands go to CMDLOG.TXT, off at  */
+                                /* power-on, not saved (CONFIG_CMD_LOG)        */
 
 /* Disk image-as-directory mode, defined in fileops.c */
 extern uint8_t image_as_dir;

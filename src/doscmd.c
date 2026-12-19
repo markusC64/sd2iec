@@ -50,6 +50,7 @@
 #include "time.h"
 #include "rtc.h"
 #include "timer.h"
+#include "cmdlog.h"
 #include "uart.h"
 #include "ustring.h"
 #include "utils.h"
@@ -729,6 +730,10 @@ static void run_loader(uint16_t address) {
   if (detected_loader == FL_NONE)
     detected_loader = previous_loader;
 
+#ifdef CONFIG_CMD_LOG
+  cmdlog_loader_start(detected_loader, address, datacrc);
+#endif
+
   /* Try to find a handler for loader */
   const struct fastloader_handler_s *ptr = fl_handler_table;
   uint8_t loader;
@@ -768,6 +773,10 @@ static void run_loader(uint16_t address) {
     }
     ptr++;
   }
+
+#ifdef CONFIG_CMD_LOG
+  cmdlog_loader_end();
+#endif
 
 #ifdef CONFIG_CAPTURE_LOADERS
   if (handler == NULL && datacrc != 0xffff) {
@@ -2841,6 +2850,23 @@ static void parse_xcommand(void) {
     set_changelist(&path, str);
     break;
 
+#ifdef CONFIG_CMD_LOG
+  case 'K':
+    /* XK+/XK-: log bus commands to CMDLOG.TXT */
+    num = parse_bool();
+    if (num != 255) {
+      if (!num) {
+        globalflags2 &= (uint8_t)~CMD_LOG_ON;
+      } else if (!(globalflags2 & CMD_LOG_ON)) {
+        globalflags2 |= CMD_LOG_ON;
+        /* XK+ itself marks where the log starts */
+        cmdlog(CMDLOG_COMMAND, 15, command_buffer, command_length);
+      }
+      set_error_ts(ERROR_STATUS,device_address,0);
+    }
+    break;
+#endif
+
   case '*':
     /* Post-* matching */
     num = parse_bool();
@@ -3057,6 +3083,10 @@ void parse_doscommand(void) {
     set_error(ERROR_SYNTAX_TOOLONG);
     return;
   }
+
+#ifdef CONFIG_CMD_LOG
+  cmdlog(CMDLOG_COMMAND, 15, command_buffer, command_length);
+#endif
 
 #ifdef CONFIG_COMMAND_CHANNEL_DUMP
   /* Debugging aid: Dump the whole command via serial */
