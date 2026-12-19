@@ -756,10 +756,13 @@ Supported commands:
              another device on the bus without having to remove that
              device to reconfigure sd2iec (e.g. when using a C128D).
 
-             Only a configuration saved by this firmware is read. One
-             saved by sd2iec.de, another fork or an older version is
-             ignored once: sd2iec starts with the defaults, as with an
-             empty EEPROM, until XW is used.
+             The EEPROM contents have the layout of the markusC64 fork
+             (the same fields, flag bits and checksum), so a
+             configuration saved by one of them is also read by the
+             other. A configuration saved by sd2iec.de or by an older
+             version of this firmware is ignored once: sd2iec starts
+             with the defaults, as with an empty EEPROM, until XW is
+             used.
 
   - XT1text  Show text on line 1 of the LCD, only if built with
     XT2text  CONFIG_LCD_DISPLAY. XT2 uses line 2. The line is cleared first.

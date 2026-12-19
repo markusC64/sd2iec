@@ -232,10 +232,10 @@ void set_error_ts(uint8_t errornum, uint8_t track, uint8_t sector) {
 #endif
 #ifdef CONFIG_CVT
       *msg++ = 'E';
-      msg = appendbool(msg, 'C', globalflags2 & CVT_FSNAME);
+      msg = appendbool(msg, 'C', globalflags & CVT_FSNAME);
 #endif
 #ifdef CONFIG_CMD_LOG
-      msg = appendbool(msg, 'K', globalflags2 & CMD_LOG_ON);
+      msg = appendbool(msg, 'K', globalflagsInt & CMD_LOG_ON);
 #endif
 
       *msg++ = 'I';
@@ -250,7 +250,7 @@ void set_error_ts(uint8_t errornum, uint8_t track, uint8_t sector) {
 
 #ifdef CONFIG_MULTIDRIVE
       *msg++ = 'V';
-      msg = appendbool(msg, 'A', !(globalflags2 & MD_NOAUTO));
+      msg = appendbool(msg, 'A', !(globalflags & MD_NOAUTO));
 #endif
 
 #ifdef CONFIG_LCD_WS0010

@@ -118,7 +118,7 @@ static void put_dec2(uint8_t v) {
 
 /* Non-zero if nothing may be logged now */
 static uint8_t log_off(void) {
-  return !(globalflags2 & CMD_LOG_ON) || loader_busy;
+  return !(globalflagsInt & CMD_LOG_ON) || loader_busy;
 }
 
 /* Non-zero for a command that may start a fastloader */

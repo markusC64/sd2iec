@@ -2262,7 +2262,7 @@ void fat_rename(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
 #ifdef CONFIG_CVT
   if (dent->opstype == OPSTYPE_FAT_CVT) {
     partition_t *part = &partition[path->part];
-    uint8_t fsnames = globalflags2 & CVT_FSNAME;
+    uint8_t fsnames = globalflags & CVT_FSNAME;
     FILINFO finfo;
 
     if (!rename_name_fits(newname))
@@ -3458,7 +3458,7 @@ static uint8_t describe_names(path_t *path, cbmdirent_t *dent, uint8_t *typed,
   if (et == EXT_IS_X00
 #ifdef CONFIG_CVT
       /* XEC-: the name shown is the one inside the CVT, not the file's */
-      || (dent->opstype == OPSTYPE_FAT_CVT && !(globalflags2 & CVT_FSNAME))
+      || (dent->opstype == OPSTYPE_FAT_CVT && !(globalflags & CVT_FSNAME))
 #endif
      ) {
     canon = 2;

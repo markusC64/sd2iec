@@ -74,9 +74,9 @@ extern uint8_t file_extension_lock;
 /*             is put in front of every name that has no { otherwise,   */
 /*             so XEB+ recognizes it. XEB1 sets XEB+ as well.          */
 extern uint8_t brace_mode;
-#define XEB_WRITE_MASK (1<<4)  /* XEB0/XEB1 */
+#define XEB_WRITE_MASK (3<<4)  /* number of XEBn, only 0 and 1 so far */
 #define XEB_WRITE_SHIFT 4
-#define XEB_READ       (1<<5)  /* bit 6 is XET, bit 7 XEL */
+#define XEB_READ       (1<<6)  /* bit 7 is XEL */
 #endif
 
 /* Generic helpers */

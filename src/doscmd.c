@@ -594,8 +594,8 @@ static const PROGMEM uint8_t system_partition_info[] = {
 uint8_t globalflags;
 #endif
 
-#if defined(NEED_GLOBALFLAGS2) && !defined(globalflags2)
-uint8_t globalflags2;
+#ifndef globalflagsInt
+uint8_t globalflagsInt;
 #endif
 
 uint8_t command_buffer[CONFIG_COMMAND_BUFFER_SIZE+2];
@@ -922,7 +922,7 @@ void do_chdir(uint8_t *parsestr) {
 static void parse_chdir(void) {
   do_chdir(command_buffer + 2);
 
-  if ((globalflags & AUTOSWAP_ACTIVE) && change_own_list())
+  if ((globalflagsInt & AUTOSWAP_ACTIVE) && change_own_list())
     set_changelist(NULL, NULLSTRING);
 }
 
@@ -1266,7 +1266,7 @@ static void parse_copy(void) {
       /* The first block of a CVT stream is the signature block. With the   */
       /* names inside (XEC-) the copy gets its own name there; with XEC+    */
       /* the names are the ones of the files and the stream stays as it is. */
-      if (openflags && !(globalflags2 & CVT_FSNAME)) {
+      if (openflags && !(globalflags & CVT_FSNAME)) {
         memset(srcbuf->data + 2 + CVT_NAME_OFFSET, 0xa0, CBM_NAME_LENGTH);
         memcpy(srcbuf->data + 2 + CVT_NAME_OFFSET, dent.name, ustrlen(dent.name));
       }
@@ -1423,7 +1423,7 @@ static void parse_changepart(void) {
   }
 
   current_part = part;
-  if ((globalflags & AUTOSWAP_ACTIVE) && change_own_list())
+  if ((globalflagsInt & AUTOSWAP_ACTIVE) && change_own_list())
     set_changelist(NULL, NULLSTRING);
 
   display_current_part(current_part);
@@ -3172,11 +3172,11 @@ static void parse_user(void) {
     }
     switch (command_buffer[2]) {
     case '+':
-      globalflags &= (uint8_t)~VC20MODE;
+      globalflagsInt &= (uint8_t)~VC20MODE;
       break;
 
     case '-':
-      globalflags |= VC20MODE;
+      globalflagsInt |= VC20MODE;
       break;
 
     default:
@@ -3296,9 +3296,9 @@ static void parse_xcommand(void) {
     } else if (*str == 'C') {
       /* XEC+: CVT files are listed with their file name, XEC-: with the name inside */
       if (str[1] == '+')
-        globalflags2 |= CVT_FSNAME;
+        globalflags |= CVT_FSNAME;
       else if (str[1] == '-')
-        globalflags2 &= (uint8_t)~CVT_FSNAME;
+        globalflags &= (uint8_t)~CVT_FSNAME;
 #endif
     } else if (file_extension_lock) {
       /* Extension settings are locked, ignore */
@@ -3479,9 +3479,9 @@ static void parse_xcommand(void) {
     num = parse_bool();
     if (num != 255) {
       if (!num) {
-        globalflags2 &= (uint8_t)~CMD_LOG_ON;
-      } else if (!(globalflags2 & CMD_LOG_ON)) {
-        globalflags2 |= CMD_LOG_ON;
+        globalflagsInt &= (uint8_t)~CMD_LOG_ON;
+      } else if (!(globalflagsInt & CMD_LOG_ON)) {
+        globalflagsInt |= CMD_LOG_ON;
         /* XK+ itself marks where the log starts */
         cmdlog(CMDLOG_COMMAND, 15, command_buffer, command_length);
       }

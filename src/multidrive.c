@@ -1839,7 +1839,7 @@ void md_store_address(void) {
   /* XVA-: DRIVES.CFG is not in use, devices of XV+ are not in it, */
   /* and a file read with XVL:name is never written                 */
   if (!md_active || !dev->file_address || dev->address == dev->file_address ||
-      dev->file_address == MD_FA_RUNTIME || (globalflags2 & MD_NOAUTO) ||
+      dev->file_address == MD_FA_RUNTIME || (globalflags & MD_NOAUTO) ||
       md_other_cfg)
     return;
 
@@ -1932,7 +1932,7 @@ static void md_load(uint8_t prev_address) {
     return;
 
   if (load_req == MD_LOAD_NEVER ||
-      (load_req == MD_LOAD_AUTO && (globalflags2 & MD_NOAUTO)))
+      (load_req == MD_LOAD_AUTO && (globalflags & MD_NOAUTO)))
     return;
 
   part_fatfs(0)->cdir = 0;
@@ -2504,9 +2504,9 @@ void md_xcommand(void) {
 
   case 'A':
     if (*str == '+')
-      globalflags2 &= (uint8_t)~MD_NOAUTO;
+      globalflags &= (uint8_t)~MD_NOAUTO;
     else if (*str == '-')
-      globalflags2 |= MD_NOAUTO;
+      globalflags |= MD_NOAUTO;
     else
       break;
     set_error_ts(ERROR_STATUS, MD_CUR_ADDRESS, 0);

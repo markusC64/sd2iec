@@ -26,50 +26,42 @@
 #ifndef FLAGS_H
 #define FLAGS_H
 
-/* Optional features with flags in globalflags2 */
-#if defined(CONFIG_CVT) || defined(CONFIG_CMD_LOG) || defined(CONFIG_MULTIDRIVE)
-#  define NEED_GLOBALFLAGS2
-#endif
-
 #ifdef __AVR__
 /* GPIOR0 is a bit-addressable register reserved for user data */
-#  define globalflags (GPIOR0)
-#  ifdef NEED_GLOBALFLAGS2
+#  define globalflags    (GPIOR0)
 /* GPIOR1 is not bit-addressable, but still cheaper than a variable */
-#    define globalflags2 (GPIOR1)
-#  endif
+#  define globalflagsInt (GPIOR1)
 #else
-/* Global flags, variable defined in doscmd.c */
+/* Global flags, variables defined in doscmd.c */
 extern uint8_t globalflags;
-#  ifdef NEED_GLOBALFLAGS2
-extern uint8_t globalflags2;
-#  endif
+extern uint8_t globalflagsInt;
 #endif
 
-/** flag values **/
-/* transient flags */
+/* The numbering is the one of the markusC64 fork, so that both read the */
+/* same EEPROM contents (see eeprom-conf.c).                             */
+
+/** transient flags, in globalflagsInt **/
 #define VC20MODE         (1<<0)
+#define CMD_LOG_ON       (1<<1) /* XK+: bus commands go to CMDLOG.TXT, */
+                                /* off at power-on (CONFIG_CMD_LOG)    */
 #define AUTOSWAP_ACTIVE  (1<<2)
 #define SWAPLIST_ASCII   (1<<5)
 
-/* permanent (EEPROM-saved) flags */
-/* 1<<1 was JIFFY_ENABLED, now CHECK_TYPE (saved with the extension mode) */
-#define CHECK_TYPE       (1<<1)
+/** permanent flags, in globalflags, which XW saves as a whole **/
+#define CHECK_TYPE       (1<<0) /* XET+ */
+#define D64_WITH_HIDDEN  (1<<1) /* XH+ */
+#define MD_NOAUTO        (1<<2) /* XVA-: DRIVES.CFG is not read at power-on */
+                                /* and card change. Set means off, so an    */
+                                /* EEPROM without it keeps reading the file */
+                                /* (CONFIG_MULTIDRIVE)                      */
 #define EXTENSION_HIDING (1<<3)
 #define POSTMATCH        (1<<4)
+/* 1<<5 is PETSCII_CLASSES (XP+) in the markusC64 fork: not used here, but */
+/* kept as read from the EEPROM, so XW does not change it.                 */
 #define FASTFORMAT       (1<<6)
-#define D64_WITH_HIDDEN  (1<<7)
-
-/* globalflags2: flags of optional features, globalflags has no free bit */
-#define CVT_FSNAME       (1<<0) /* XEC+: CVT files are listed with the name of */
-                                /* the file system, not with the name inside   */
-                                /* the CVT. Saved by XW (CONFIG_CVT)           */
-#define CMD_LOG_ON       (1<<1) /* XK+: bus commands go to CMDLOG.TXT, off at  */
-                                /* power-on, not saved (CONFIG_CMD_LOG)        */
-#define MD_NOAUTO        (1<<2) /* XVA-: DRIVES.CFG is not read at power-on    */
-                                /* and card change. Set means off, so an       */
-                                /* EEPROM without it keeps reading the file.   */
-                                /* Saved by XW (CONFIG_MULTIDRIVE)             */
+#define CVT_FSNAME       (1<<7) /* XEC+: CVT files are listed with the name */
+                                /* of the file system, not with the name    */
+                                /* inside the CVT (CONFIG_CVT)              */
 
 /* Disk image-as-directory mode, defined in fileops.c */
 extern uint8_t image_as_dir;

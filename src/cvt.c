@@ -136,7 +136,7 @@ uint8_t cvt_probe(cvt_peek_t peek, void *ctx, cbmdirent_t *dent) {
   dent->remainder = 0xff;
 
   /* name without the $a0 padding, unless the name of the file is wanted */
-  if (!(globalflags2 & CVT_FSNAME)) {
+  if (!(globalflags & CVT_FSNAME)) {
     e += CVT_OFS_NAME;
     for (len = CBM_NAME_LENGTH; len && e[len-1] == 0xa0; len--) ;
     memcpy(dent->name, e, len);
