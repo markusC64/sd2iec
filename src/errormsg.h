@@ -35,6 +35,10 @@ extern uint8_t error_buffer[CONFIG_ERROR_BUFFER_SIZE];
 
 
 void set_error_ts(uint8_t errornum, uint8_t track, uint8_t sector);
+#ifdef CONFIG_EINFO
+/* Error channel message with its own text: "errornum,text,0,0" */
+void set_error_text(uint8_t errornum, const uint8_t *text);
+#endif
 void set_error(uint8_t errornum);
 uint8_t set_ok_message(buffer_t *buf);
 

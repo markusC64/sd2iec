@@ -53,6 +53,11 @@ uint8_t  fat_petscii_length(const uint8_t *name);
 #endif
 
 extern const fileops_t fatops;
+
+#ifdef CONFIG_EINFO
+/* E?: what a file is on FAT (kind, physical names, canonical) */
+uint8_t fat_describe(path_t *path, cbmdirent_t *dent, uint8_t *typed, uint8_t *out);
+#endif
 extern uint8_t file_extension_mode;
 extern uint8_t file_extension_lock;
 

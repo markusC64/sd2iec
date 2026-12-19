@@ -129,4 +129,12 @@ static inline void late_board_init(void) {
 #  endif
 #endif
 
+/* ----- Features that are part of every build ----- */
+/* CONFIG_NO_* leaves them out, e.g. for a build that runs short of */
+/* flash. Not meant for the configs, the symbols may also be set    */
+/* here depending on other options.                                 */
+#ifndef CONFIG_NO_EINFO
+#  define CONFIG_EINFO          /* E?: what a file is */
+#endif
+
 #endif

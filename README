@@ -123,6 +123,25 @@ Supported commands:
     XH:foo,ba  same as D:
   Not supported on FAT, in M2I images and on the EEPROM filesystem.
 
+- E?: File information
+  E?:foo    reports what the file foo physically is on the medium via
+            the error channel, as message 81.
+  On FAT the result is "81,<kind>:<LFN>[:<8.3>][:NK|:N/A],0,0" with
+  <kind> one of PRG/SEQ/USR/REL (type extension), NOTYPE (no extension,
+  i.e. a PRG), X00, DIR, CVT SEQ/CVT VLIR/CVT REL followed by V1 or V2
+  (GeoConvert98 format V2) and I if there is an INFO block, or CVT? for
+  a .CVT file that is not a valid CVT (CVT kinds only with CONFIG_CVT).
+  The 8.3 name is only shown if the file has no long name or if it
+  differs. NK means the name is not the one sd2iec would create for
+  this file in the current mode, N/A that this can't be said (x00
+  files, and CVT files with XEC-).
+  In a disk image the result is "81,CBM,0,0", "81,GEOS SEQ,0,0" or
+  "81,GEOS VLIR,0,0". M2I images and the EEPROM filesystem return
+  31,SYNTAX ERROR.
+  Useful to check what EC, ET and XE did to a file. Builds with
+  CONFIG_EINFO_WITHOUT_NAMES only report the kind, CONFIG_NO_EINFO
+  leaves E? out.
+
 - CD/MD/RD:
   Subdirectory access is compatible to the syntax used by the CMD drives,
   although drive/partition numbers are completely ignored.

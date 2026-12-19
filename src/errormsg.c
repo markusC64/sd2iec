@@ -315,6 +315,30 @@ void set_error_ts(uint8_t errornum, uint8_t track, uint8_t sector) {
 #endif
 }
 
+#ifdef CONFIG_EINFO
+/**
+ * set_error_text - set the error channel to a message with its own text
+ * @errornum: number of the message
+ * @text    : text of the message (RAM, 0-terminated)
+ *
+ * The message is "errornum,text,0,0" with CR. The text is cut if it
+ * does not fit into the error buffer.
+ */
+void set_error_text(uint8_t errornum, const uint8_t *text) {
+  uint8_t *msg;
+  uint8_t room = CONFIG_ERROR_BUFFER_SIZE - 9;   /* "nn," and ",0,0" CR 0 */
+
+  set_error(ERROR_OK);                           /* LED and buffer state */
+  msg = appendnumber(error_buffer, errornum);
+  *msg++ = ',';
+  while (*text && room--)
+    *msg++ = *text++;
+  memcpy_P(msg, PSTR(",0,0\r"), 6);
+  buffers[ERRORBUFFER_IDX].lastused = msg + 4 - error_buffer;
+  current_error = errornum;
+}
+#endif
+
 /* Callback for the error channel buffer */
 uint8_t set_ok_message(buffer_t *buf) {
   (void)buf;
