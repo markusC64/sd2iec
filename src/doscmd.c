@@ -1098,6 +1098,9 @@ static void parse_copy(void) {
   uint8_t nameofs = 1;
 #endif
   uint8_t err;
+#ifndef CONFIG_NO_FAST_COPY
+  uint8_t whole = 0;
+#endif
 
   clean_cmdbuffer();
 
@@ -1225,9 +1228,15 @@ static void parse_copy(void) {
       }
 #ifdef CONFIG_CVT
       open_read(&srcpath, &dent, srcbuf, srcflags);
+#  ifndef CONFIG_NO_FAST_COPY
+      whole = !srcflags;         /* not a record or a CVT stream */
+#  endif
       srcflags = openflags;      /* a selected record: first source only */
 #else
       open_read(&srcpath, &dent, srcbuf, 0);
+#  ifndef CONFIG_NO_FAST_COPY
+      whole = 1;
+#  endif
 #endif
     }
 
@@ -1263,6 +1272,10 @@ static void parse_copy(void) {
 #endif
     }
 
+#ifndef CONFIG_NO_FAST_COPY
+    /* FAT to FAT: the rest in whole sectors, see fat_copy_fast */
+    if (!whole || (res = fat_copy_fast(srcbuf, dstbuf)) == 2)
+#endif
     while (1) {
       uint8_t tocopy;
 
@@ -1298,6 +1311,10 @@ static void parse_copy(void) {
         if (dstbuf->refill(dstbuf))
           goto cleanup;
     }
+#ifndef CONFIG_NO_FAST_COPY
+    if (res == 1)
+      goto cleanup;
+#endif
 
     /* Close current source file */
     /* Free and reallocate the buffer. This is required because most of the  */

@@ -136,5 +136,6 @@ static inline void late_board_init(void) {
 #ifndef CONFIG_NO_EINFO
 #  define CONFIG_EINFO          /* E?: what a file is */
 #endif
+/* CONFIG_NO_FAST_COPY: C copies FAT to FAT 254 bytes at a time again */
 
 #endif

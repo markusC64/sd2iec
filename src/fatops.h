@@ -54,6 +54,11 @@ uint8_t  fat_petscii_length(const uint8_t *name);
 
 extern const fileops_t fatops;
 
+#ifndef CONFIG_NO_FAST_COPY
+/* C: copies the rest of a FAT file into another one, 2 if not possible */
+uint8_t fat_copy_fast(buffer_t *src, buffer_t *dst);
+#endif
+
 #ifdef CONFIG_EINFO
 /* E?: what a file is on FAT (kind, physical names, canonical) */
 uint8_t fat_describe(path_t *path, cbmdirent_t *dent, uint8_t *typed, uint8_t *out);
