@@ -307,12 +307,40 @@ static inline uint8_t md_in_container(uint8_t part) {
 /* that partition part belongs to, 0-terminated without the padding. */
 /* Returns 0 if successful, otherwise the error channel is set.      */
 uint8_t md_table_name(uint8_t part, uint8_t num, uint8_t *name);
+
+/* XI3/XI4: a container entered with CD, see multidrive.c. The slots  */
+/* with such a container open in their image handle, as the list of   */
+/* its partitions or with one of them entered.                         */
+extern uint16_t md_ctr_mask;
+
+static inline uint8_t md_ctr_virtual(uint8_t part) {
+  return part < MD_MAX_SLOTS && (md_ctr_mask & (1U << part));
+}
+
+/* A partition of a container set up as a drive (DRIVES.CFG, XV+), */
+/* not one entered with CD                                          */
+static inline uint8_t md_ctr_drive(uint8_t part) {
+  return md_in_container(part) && !md_ctr_virtual(part);
+}
+
+/* Non-zero if the name has the extension of a container (D1M, D2M, */
+/* D4M, RL, DHD)                                                      */
+uint8_t md_container_ext(uint8_t *name);
+
+/* Non-zero if the name is a container that CD enters (in every XI */
+/* mode, like a disk image)                                          */
+#define md_ctr_enterable(name) (md_container_ext(name) != 0)
+
+/* CD into a container file (fat_chdir), out of one of its partitions */
+/* to the list of partitions (image_chdir, d64_chdir)                  */
+uint8_t md_ctr_enter(path_t *path, cbmdirent_t *dent);
+uint8_t md_ctr_leave(uint8_t part);
 #else
 #  define md_in_container(p) 0
-#endif
 #  define md_ctr_virtual(p)  0
-#  define md_ctr_drive(p)    md_in_container(p)
+#  define md_ctr_drive(p)    0
 #  define md_ctr_enterable(n) 0
+#endif
 
 /* Non-zero if a partition index is visible for the current device.  */
 /* The EEPROM file system behind the slots has no drive number, it is */

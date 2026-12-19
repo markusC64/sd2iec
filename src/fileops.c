@@ -49,6 +49,35 @@
 #include "multidrive.h"
 #include "display_lcd.h"
 
+#ifdef CONFIG_MD_CONTAINERS
+/* XI: non-zero if a FAT entry of this name is listed as a directory */
+/* (in place of its own type, or with XI2 a second time). XI3 lists   */
+/* containers only, XI4 containers and disk images.                   */
+static uint8_t listed_as_dir(uint8_t *name) {
+  uint8_t image = check_imageext(name) != IMG_UNKNOWN;
+
+  if (image_as_dir >= IMAGE_DIR_CTR)
+    return md_container_ext(name) || (image_as_dir == IMAGE_DIR_ALL && image);
+  return image;
+}
+
+/* XI1/XI3/XI4: list a FAT entry as a directory. XI4 shows the size of */
+/* a DNP in tracks (what N needs to create one of the same size), else */
+/* 0 as CMD drives show for directories.                               */
+static void list_as_dir(cbmdirent_t *dent) {
+  dent->typeflags = (dent->typeflags & 0xf0) | TYPE_DIR;
+  if (image_as_dir == IMAGE_DIR_ALL) {
+    dent->blocksize = (check_imageext(dent->pvt.fat.realname) == IMG_IS_DNP) ?
+                      dent->pvt.fat.size64k : 0;
+    dent->remainder = 0xff;
+  }
+}
+#else
+#  define listed_as_dir(name) (check_imageext(name) != IMG_UNKNOWN)
+#  define list_as_dir(dent) \
+     ((dent)->typeflags = ((dent)->typeflags & 0xf0) | TYPE_DIR)
+#endif
+
 /* ------------------------------------------------------------------------- */
 /*  global variables                                                         */
 /* ------------------------------------------------------------------------- */
@@ -323,7 +352,7 @@ static uint8_t pdir_refill(buffer_t* buf) {
     }
 
 #ifdef CONFIG_MD_CONTAINERS
-    if (md_in_container(part)) {
+    if (md_ctr_drive(part)) {
       /* a partition of a container: its name in the partition table */
       if (md_table_name(part, md_slot_drive(part), dent.name)) {
         free_buffer(buf);
@@ -417,9 +446,9 @@ static uint8_t dir_refill(buffer_t *buf) {
   case 0:
     if (image_as_dir != IMAGE_DIR_NORMAL &&
         dent.opstype == OPSTYPE_FAT &&
-        check_imageext(dent.pvt.fat.realname) != IMG_UNKNOWN) {
-      if (image_as_dir == IMAGE_DIR_DIR) {
-        dent.typeflags = (dent.typeflags & 0xf0) | TYPE_DIR;
+        listed_as_dir(dent.pvt.fat.realname)) {
+      if (IMAGE_DIR_REPLACES(image_as_dir)) {
+        list_as_dir(&dent);
       } else {
         /* Prepare to redisplay image file as directory */
         buf->pvt.dir.counter = 1;
@@ -488,9 +517,9 @@ static uint8_t rawdir_refill(buffer_t *buf) {
 
     if (image_as_dir != IMAGE_DIR_NORMAL &&
         dent.opstype == OPSTYPE_FAT &&
-        check_imageext(dent.pvt.fat.realname) != IMG_UNKNOWN) {
-      if (image_as_dir == IMAGE_DIR_DIR) {
-        dent.typeflags = (dent.typeflags & 0xf0) | TYPE_DIR;
+        listed_as_dir(dent.pvt.fat.realname)) {
+      if (IMAGE_DIR_REPLACES(image_as_dir)) {
+        list_as_dir(&dent);
       } else {
         /* Prepare to redisplay image file as directory */
         buf->pvt.dir.counter |= 0x80;
@@ -590,7 +619,7 @@ static void load_directory(uint8_t secondary) {
 #ifdef CONFIG_MD_CONTAINERS
         /* a container has a system partition with a name of its own */
         sysname = buf->data + 128;
-        if (md_in_container(current_part) &&
+        if (md_ctr_drive(current_part) &&
             !md_table_name(current_part, 0, sysname)) {
           uint8_t *p = buf->data + 32 + 8;  // behind the quote
 

@@ -454,7 +454,8 @@ uint8_t parse_path(uint8_t *in, path_t *path, uint8_t **name, uint8_t for_cd) {
           if ((dent.typeflags & TYPE_MASK) != TYPE_DIR) {
             /* Not a directory */
             /* FIXME: Try to mount as image here so they can be accessed like a directory */
-            if (for_cd && saved == 0 && check_imageext(in) != IMG_UNKNOWN) {
+            if (for_cd && saved == 0 &&
+                (check_imageext(in) != IMG_UNKNOWN || md_ctr_enterable(in))) {
               /* no further path components, last one is an image file */
               *name = in;
               return 0;

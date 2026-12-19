@@ -163,6 +163,9 @@ typedef enum {
 #ifdef CONFIG_CVT
   , OPSTYPE_FAT_CVT /* GEOS CVT file, can never be a disk image */
 #endif
+#ifdef CONFIG_MD_CONTAINERS
+  , OPSTYPE_CTR     /* partition of a container entered with CD */
+#endif
 } opstype_t;
 
 /**
@@ -203,6 +206,9 @@ typedef struct {
     struct {
       uint32_t cluster;
       uint8_t  realname[8+3+1+1];
+#ifdef CONFIG_MD_CONTAINERS
+      uint8_t  size64k;       /* file size in 64 KB units (DNP tracks), max 255 */
+#endif
     } fat;
     struct {
       struct d64dh dh;
@@ -210,6 +216,11 @@ typedef struct {
     struct {
       uint16_t offset;
     } m2i;
+#ifdef CONFIG_MD_CONTAINERS
+    struct {
+      uint8_t  num;             /* partition number */
+    } ctr;
+#endif
   } pvt;
 } cbmdirent_t;
 
@@ -248,6 +259,9 @@ typedef struct dh_s {
   union {
     DIRC         fat;
     uint16_t     m2i;
+#ifdef CONFIG_MD_CONTAINERS
+    uint16_t     ctr;           /* next partition table entry */
+#endif
     struct d64dh d64;
     eefs_dir_t   eefs;
   } dir;

@@ -1733,7 +1733,7 @@ static uint8_t ident_current(void) {
 
 #ifdef CONFIG_MULTIDRIVE
   /* the image is the drive: no sd2iec detection */
-  if (md_root_locked(current_part) || md_in_container(current_part)) {
+  if (md_root_locked(current_part) || md_ctr_drive(current_part)) {
     if (ident_choice())
       key = ROM_FD4K;
     return key | ROM_HIDDEN;
@@ -3331,9 +3331,15 @@ static void parse_xcommand(void) {
 
   case 'I':
     /* image-as-directory mode */
+#ifdef CONFIG_MD_CONTAINERS
+    /* locked by XEL like the extension mode: software that sends XI0 */
+    /* at startup (C64 OS) would undo XI3/XI4                          */
+    if (file_extension_lock)
+      break;
+#endif
     str = command_buffer + 2;
     num = parse_number(&str);
-    if (num <= 2) {
+    if (num <= IMAGE_DIR_MAX) {
       image_as_dir = num;
     } else {
       set_error(ERROR_SYNTAX_UNKNOWN);

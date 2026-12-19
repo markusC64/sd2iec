@@ -523,9 +523,10 @@ Supported commands:
              value is disabled (-).
 
   - XEL/XEU  Lock (XEL) / unlock (XEU) the file extension settings.
-             While locked, XEnum and XE+/XE- are silently ignored. The
-             lock can be saved in the EEPROM using XW and is shown as '<'
-             after the extension hiding flag in the extended status.
+             While locked, XEnum and XE+/XE- are silently ignored (with
+             CONFIG_MD_CONTAINERS XInum as well, see XI). The lock can be
+             saved in the EEPROM using XW and is shown as '<' after the
+             extension hiding flag in the extended status.
 
   - XET+/XET- Enable/disable strict file type checking. If enabled,
              opening an existing file with an explicit file type (e.g.
@@ -555,6 +556,29 @@ Supported commands:
              However, due to limitations of the current implementation of
              the CD command such software may still fail to mount a disk
              image with this option enabled.
+
+             With CONFIG_MD_CONTAINERS CD also enters container files
+             (D1M, D2M, D4M, RL, DHD) in every mode, like disk images,
+             and there are two more modes:
+             3 shows them as directories, disk images keep their normal
+             type. In a container its partitions of the types 1541,
+             1571, 1581 and native are listed as "<number> <name>.D64"
+             (D71, D81, DNP), the name cut to 16 characters, as PRG
+             files. CD into such an entry enters that partition like a
+             disk image file, left arrow goes back to the list of
+             partitions and from there to the directory.
+             4 is 1 plus containers as with 3, the partitions are then
+             listed as directories. With 4 the size of these directory
+             entries is the number of tracks for a DNP (file or
+             partition), so N can create an image of the same size, and
+             0 for everything else, as CMD drives show for directories.
+             This uses one drive whatever the number of partitions. CP,
+             G-P and the partition table at $2A00 still refer to the
+             drives of the device, not to the partitions of the entered
+             container; to work with a container like a CMD drive set it
+             up in DRIVES.CFG. While XEL is active XInum is ignored:
+             software that sets XI itself (C64 OS sends XI0 when it
+             starts) would otherwise switch 3 and 4 off again.
 
   - XN+/XN-  Enable/disable fast format. In fast format mode, only the directory
              track of an image is wiped during format. This flag can be saved
@@ -1157,6 +1181,8 @@ partitions with their names from the table, and the system partition.
   with CD<left arrow>, and the disk swap list does not work on it.
 - The partition table itself cannot be changed: no creating, deleting
   or renaming of partitions.
+- CD into a container file does not make it such a device, it lists
+  its partitions to enter one of them, see XI.
 - CMD HD images (DHD) need CONFIG_MD_DHD=y in addition (not in the
   configs either). The system area is found by its signature on a 64 KB
   boundary (0x30000 in all images known), the partition table through

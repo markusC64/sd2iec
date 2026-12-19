@@ -77,5 +77,15 @@ extern uint8_t image_as_dir;
 #define IMAGE_DIR_NORMAL 0
 #define IMAGE_DIR_DIR    1
 #define IMAGE_DIR_BOTH   2
+#ifdef CONFIG_MD_CONTAINERS
+#  define IMAGE_DIR_CTR  3    /* containers as directories                 */
+#  define IMAGE_DIR_ALL  4    /* as IMAGE_DIR_DIR, and containers too      */
+#  define IMAGE_DIR_MAX  IMAGE_DIR_ALL
+/* non-zero if mode m lists an image as a directory instead of its file */
+#  define IMAGE_DIR_REPLACES(m) ((m) != IMAGE_DIR_BOTH)
+#else
+#  define IMAGE_DIR_MAX  IMAGE_DIR_BOTH
+#  define IMAGE_DIR_REPLACES(m) ((m) == IMAGE_DIR_DIR)
+#endif
 
 #endif
