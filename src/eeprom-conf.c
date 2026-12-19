@@ -44,6 +44,16 @@
 #elif defined(CONFIG_MULTIDRIVE)
 #  define FLAGS2_SAVED MD_NOAUTO
 #endif
+
+/* The checksum is stored XORed with this byte, so only a configuration */
+/* written by this firmware is accepted. One written by sd2iec.de, by    */
+/* another fork or by an older version uses the fields differently (the  */
+/* rom file of XR, the flags): it is ignored and the defaults are used,  */
+/* as with an empty EEPROM. The other firmwares ignore this one in the   */
+/* same way. Change the value when the stored configuration becomes      */
+/* incompatible. 0x4d is taken by the markusC64 fork.                    */
+#define EEPROM_MAGIC 0x50
+
 #ifdef CONFIG_LCD_WS0010
 #  include "display_lcd.h"
 #endif
@@ -186,7 +196,7 @@ void read_configuration(void) {
     checksum += eeprom_read_byte((uint8_t *)i);
 
   /* Abort if the checksum doesn't match */
-  if (checksum != eeprom_read_byte(&storedconfig.checksum)) {
+  if ((checksum ^ EEPROM_MAGIC) != eeprom_read_byte(&storedconfig.checksum)) {
 #ifdef CONFIG_ONBOARD_DISPLAY
     write_configuration();
 #else
@@ -369,7 +379,7 @@ void write_configuration(void) {
     checksum += eeprom_read_byte((uint8_t *) i);
 
   /* Store checksum to EEPROM */
-  eeprom_write_byte(&storedconfig.checksum, checksum);
+  eeprom_write_byte(&storedconfig.checksum, checksum ^ EEPROM_MAGIC);
 
   /* Prevent problems due to accidental writes */
   eeprom_safety();
