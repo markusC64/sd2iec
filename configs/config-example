@@ -251,6 +251,11 @@ CONFIG_XE5=y
 # Off at power-on.
 #CONFIG_CMD_LOG=y
 
+# Drive identity
+# M-R answers as a 1541/1571/1581 on a D64/D71/D81, with one XR rom file
+# per drive type (XR1541:name etc.), XR=1581 forces an identity.
+#CONFIG_MD_IDENT=y
+
 # disable SD support
 # (the build system assumes that everything uses SD unless you enable this)
 #CONFIG_NO_SD=y

@@ -1567,6 +1567,361 @@ static void handle_memexec(void) {
   run_loader(address);
 }
 
+#ifdef CONFIG_MD_IDENT
+/* ------------------------------------------------------------------ */
+/*  Drive identity (CONFIG_MD_IDENT)                                  */
+/* ------------------------------------------------------------------ */
+/* Which drive sd2iec claims to be when it is detected with M-R: a    */
+/* key (1541, 1571, 1581, FD4K, VFAT) and whether the sd2iec          */
+/* detection ("00," for an address that isn't emulated) is visible.   */
+/*                                                                    */
+/* Automatic, from the image of the current partition: D64/D71/D81    */
+/* are 1541/1571/1581 with the rom file of their key, everything else */
+/* (FAT, DNP, D80/D82, ...) is VFAT, which is the behaviour without   */
+/* CONFIG_MD_IDENT. XR=<key>[!] forces an identity ("!": no sd2iec    */
+/* detection, FD4K never has one), XR=AUTO goes back to automatic.    */
+/*                                                                    */
+/* Without detection, addresses that aren't emulated return zeros.    */
+/* Every key but VFAT also returns the fixed bytes of its drive       */
+/* (version string, "CMD FD"), ahead of a rom file.                   */
+
+#define ROM_KEYMASK 0x07
+#define ROM_FORCED  0x40   /* set by XR=                         */
+#define ROM_HIDDEN  0x80   /* sd2iec detection is not visible    */
+
+static const PROGMEM uint8_t rom_keys[ROM_KEYS][4] = {
+  { '1','5','4','1' }, { '1','5','7','1' }, { '1','5','8','1' },
+  { 'F','D','4','K' }, { 'V','F','A','T' }
+};
+
+/* Fixed identity bytes: where the drive's ROM has them */
+typedef struct {
+  uint8_t  key;
+  uint16_t address;
+  uint8_t  len;
+  uint8_t  data[6];
+} ident_bytes_t;
+
+static const PROGMEM ident_bytes_t ident_bytes[] = {
+  /* "CBM DOS V2.6 1541", MegaPatch searches $E580-$E67F for "15xx" */
+  { ROM_1541, 0xe5c4, 4, { '1','5','4',0xb1 } },
+  { ROM_1571, 0xe5c4, 4, { '1','5','7',0xb1 } },
+  /* "CBM DOS V10 1581", MegaPatch searches $A6C0-$A7BF for "15xx"  */
+  { ROM_1581, 0xa6e7, 4, { '1','5','8',0xb1 } },
+  /* MegaPatch: "CMD" at $FEA0, the type at $FEA4                   */
+  { ROM_FD4K, 0xfea0, 6, { 'C','M','D',' ','F','D' } },
+  /* TopDesk: the model at $FEF0, it picks the drive icon by it      */
+  { ROM_FD4K, 0xfef0, 4, { '4','0','0','0' } },
+};
+
+static uint8_t romsel;  /* XR=, 0 = automatic */
+
+static uint8_t *rom_name(uint8_t key) {
+  return key == ROM_VFAT ? rom_filename : rom_names[key];
+}
+
+/* Key of the 4 characters at str, ROM_KEYS if there is none */
+static uint8_t rom_key(const uint8_t *str) {
+  uint8_t key;
+
+  for (key = 0; key < ROM_KEYS; key++)
+    if (!memcmp_P(str, rom_keys[key], 4))
+      break;
+  return key;
+}
+
+/**
+ * ident_parse - parse an identity as written after XR=
+ * @str: the identity, "1541", "1581!", "FD4K", "VFAT!", "AUTO", ...
+ * @len: its length
+ *
+ * Returns the value for romsel (0 for AUTO), 0xff if it is no valid
+ * identity.
+ */
+static uint8_t ident_parse(const uint8_t *str, uint8_t len) {
+  uint8_t key, sel;
+
+  if (len == 4 && !memcmp_P(str, PSTR("AUTO"), 4))
+    return 0;
+  if (len < 4 || len > 5 || (key = rom_key(str)) >= ROM_KEYS)
+    return 0xff;
+  sel = ROM_FORCED | key;
+  if (len == 5) {
+    if (str[4] != '!')
+      return 0xff;
+    sel |= ROM_HIDDEN;
+  }
+  if (key == ROM_FD4K)
+    sel |= ROM_HIDDEN;
+  return sel;
+}
+
+/* Identity of the current partition: key, ROM_FORCED, ROM_HIDDEN */
+static uint8_t ident_current(void) {
+  if (romsel)
+    return romsel;
+
+  if (partition[current_part].fop == &d64ops) {
+    switch (partition[current_part].imagetype & D64_TYPE_MASK) {
+    case D64_TYPE_D41: return ROM_1541;
+    case D64_TYPE_D71: return ROM_1571;
+    case D64_TYPE_D81: return ROM_1581;
+    }
+  }
+
+  /* FAT, and a DNP: the sd2iec native drivers of GEOS are meant for it */
+  return ROM_VFAT;
+}
+
+/* XR: list the rom files that are set as "key:name", separated by */
+/* spaces. An entry that does not fit completely is left out.       */
+static void list_xr(void) {
+  uint8_t *msg = error_buffer + 3;
+  uint8_t *end = error_buffer + sizeof(error_buffer) - 7; /* ",00,00" CR */
+  uint8_t key, len, *name;
+
+  set_error(ERROR_OK);
+  error_buffer[0] = '0';
+  error_buffer[1] = '0' + ERROR_STATUS;
+  error_buffer[2] = ',';
+
+  for (key = 0; key < ROM_KEYS; key++) {
+    name = rom_name(key);
+    if (!name[0])
+      continue;
+
+    len = 5 + ustrlen(name) + (msg != error_buffer + 3);
+    if (msg + len > end)
+      continue;
+
+    if (msg != error_buffer + 3)
+      *msg++ = ' ';
+    memcpy_P(msg, rom_keys[key], 4);
+    msg[4] = ':';
+    ustrcpy(msg + 5, name);
+    msg += 5 + ustrlen(name);
+  }
+
+  memcpy_P(msg, PSTR(",00,00\r"), 7);
+  buffers[ERRORBUFFER_IDX].lastused = msg + 6 - error_buffer;
+  current_error = ERROR_STATUS;
+}
+
+/* XR (list), XR<key>:name, XR<key>: (clear), XRALL: (clear all), */
+/* XR=<key>[!], XR=AUTO                                            */
+static void parse_xr(void) {
+  uint8_t key, sel;
+
+  if (command_length == 2) {
+    list_xr();
+    return;
+  }
+
+  if (command_length == 6 && !memcmp_P(command_buffer + 2, PSTR("ALL:"), 4)) {
+    for (key = 0; key < ROM_KEYS; key++)
+      rom_name(key)[0] = 0;
+    return;
+  }
+
+  if (command_buffer[2] == '=') {
+    sel = ident_parse(command_buffer + 3, command_length - 3);
+    if (sel == 0xff)
+      goto syntax;
+    romsel = sel;
+    return;
+  }
+
+  if (command_length >= 7 && command_buffer[6] == ':' &&
+      (key = rom_key(command_buffer + 2)) < ROM_KEYS) {
+    if (command_length > ROM_NAME_LENGTH + 7) {
+      set_error(ERROR_SYNTAX_TOOLONG);
+      return;
+    }
+    ustrcpy(rom_name(key), command_buffer + 7);
+    return;
+  }
+
+ syntax:
+  /* also XR:name, MegaPatch sends XR:DOS1581.BIN and ignores the error */
+  set_error(ERROR_SYNTAX_UNKNOWN);
+}
+
+/* X status: R, "=" if forced, the key, "!" if hidden (the names: XR) */
+uint8_t *ident_status(uint8_t *msg) {
+  uint8_t id  = ident_current();
+  uint8_t key = id & ROM_KEYMASK;
+
+  *msg++ = 'R';
+  if (id & ROM_FORCED)
+    *msg++ = '=';
+  memcpy_P(msg, rom_keys[key], 4);
+  msg += 4;
+  if (id & ROM_HIDDEN)
+    *msg++ = '!';
+  return msg;
+}
+
+/* Read bytes of the rom file of a key into error_buffer, searched as */
+/* without CONFIG_MD_IDENT: in the current directory, the root of the */
+/* current partition, the root of the first partition. Returns        */
+/* non-zero if successful.                                            */
+static uint8_t rom_read(uint8_t key, uint16_t address, uint8_t bytes) {
+  uint8_t *name = rom_name(key);
+  FRESULT  res;
+  UINT     bytesread;
+
+  if (!name[0])
+    return 0;
+
+  partition[current_part].fatfs.cdir = partition[current_part].current_dir.fat;
+  res = f_open(&partition[current_part].fatfs, &romfile, name, FA_READ | FA_OPEN_EXISTING);
+  if (res != FR_OK) {
+    partition[current_part].fatfs.cdir = 0;
+    res = f_open(&partition[current_part].fatfs, &romfile, name, FA_READ | FA_OPEN_EXISTING);
+    if (res != FR_OK) {
+      partition[0].fatfs.cdir = 0;
+      res = f_open(&partition[0].fatfs, &romfile, name, FA_READ | FA_OPEN_EXISTING);
+      if (res != FR_OK)
+        return 0;
+    }
+  }
+
+  address -= 0x8000;
+  if (f_size(&romfile) < 32*1024U)
+    /* Allow 16K 1541 roms */
+    address &= 0x3fff;
+
+  if ((f_size(&romfile) & 0x3fff) != 0)
+    /* Skip header bytes */
+    address += f_size(&romfile) & 0x3fff;
+
+  if (f_lseek(&romfile, address) != FR_OK)
+    return 0;
+
+  /* Note: f_close isn't neccessary in FatFs for read-only files */
+  return f_read(&romfile, error_buffer, bytes, &bytesread) == FR_OK &&
+         bytesread == bytes;
+}
+
+/* --- M-R --- */
+static void handle_memread(void) {
+  uint16_t address, check;
+  uint8_t  bytes, i, id, key, drive_type, magic_type;
+  magic_value_t *p;
+
+  if (command_length < 5)
+    return;
+
+  /* Read 1 Byte if no explicit length was provided */
+  if (command_length == 5)
+    command_buffer[5] = 1;
+
+  /* Clamp maximum read length to buffer size - 1 */
+  bytes = command_buffer[5];
+  if (bytes >= sizeof(error_buffer))
+    bytes = sizeof(error_buffer) - 1;
+
+  address = command_buffer[3] + (command_buffer[4]<<8);
+
+  id  = ident_current();
+  key = id & ROM_KEYMASK;
+
+  /* drive type of the image as before, for the fastloader magics */
+  magic_type = DRIVE_1541;
+  if (partition[current_part].fop == &d64ops) {
+    switch ((partition[current_part].imagetype & D64_TYPE_MASK)) {
+      case D64_TYPE_D71:
+        magic_type = DRIVE_1571;
+        break;
+      case D64_TYPE_D81:
+        magic_type = DRIVE_1581;
+        break;
+    }
+  }
+
+  if (address == 0x2a00 && command_buffer[5] <= 32) {
+    /* CMD FD: partition types of partitions 0-31, the CMD codes */
+    /* are the D64_TYPE_* 1-4, 0 for none or FAT                 */
+    for (i = 0; i < bytes; i++) {
+      uint8_t part = i - 1;
+      uint8_t type = 0;
+
+      if (i && part < max_part && partition[part].fop == &d64ops) {
+        type = partition[part].imagetype & D64_TYPE_MASK;
+        if (type > D64_TYPE_D81)
+          type = 0;
+      }
+      error_buffer[i] = type;
+    }
+
+  } else if (address == 0x2c68 && command_buffer[5] == 1) {
+    /* CMD FD: number of the current partition */
+    error_buffer[0] = current_part + 1;
+
+  } else {
+    if (address < 0x8000 || !rom_read(key, address, bytes)) {
+      /* no rom file */
+      if (id & ROM_HIDDEN)
+        memset(error_buffer, 0, bytes);
+
+      /* Check some special addresses used for drive detection */
+      switch (key) {
+      case ROM_1541: drive_type = DRIVE_1541; break;
+      case ROM_1571: drive_type = DRIVE_1571; break;
+      case ROM_1581: drive_type = DRIVE_1581; break;
+      case ROM_VFAT: drive_type = (id & ROM_HIDDEN) ? 0 : magic_type; break;
+      default:       drive_type = 0; break;
+      }
+
+      p = (magic_value_t*) drive_magics;
+      while ( (check = pgm_read_word(&p->address)) ) {
+        if (check == address && (pgm_read_word(&p->drives) & drive_type) != 0) {
+          error_buffer[0] = pgm_read_byte(p->val);
+          error_buffer[1] = pgm_read_byte(p->val + 1);
+          break;
+        }
+        p++;
+      }
+    }
+
+    /* The fixed identity bytes of every key but VFAT, ahead of the */
+    /* rom file: a D81 entered with CD is a 1581 for GEOS and Wheels */
+    /* with or without a rom file                                    */
+    if (key != ROM_VFAT) {
+      const ident_bytes_t *ib = ident_bytes;
+
+      for (i = 0; i < sizeof(ident_bytes)/sizeof(ident_bytes[0]); i++, ib++) {
+        if (pgm_read_byte(&ib->key) != key)
+          continue;
+
+        uint16_t start = pgm_read_word(&ib->address);
+        uint8_t  len   = pgm_read_byte(&ib->len);
+        uint8_t  j;
+
+        for (j = 0; j < len; j++) {
+          uint16_t offset = (uint16_t)(start + j - address);
+          if (offset < bytes)
+            error_buffer[offset] = pgm_read_byte(&ib->data[j]);
+        }
+      }
+    }
+  }
+
+  if (custom_magic.drives & magic_type && custom_magic.address == address) {
+    /* A custom magic value has been set by a fastloader handler */
+    error_buffer[0] = custom_magic.val[0];
+    error_buffer[1] = custom_magic.val[1];
+  }
+
+  /* This might not work for all scenarios, but for now better be strict */
+  custom_magic.drives = 0;
+
+  buffers[ERRORBUFFER_IDX].data     = error_buffer;
+  buffers[ERRORBUFFER_IDX].position = 0;
+  buffers[ERRORBUFFER_IDX].lastused = bytes;
+  error_buffer[bytes] = 13;
+}
+#else
 /* --- M-R --- */
 static void handle_memread(void) {
   FRESULT res;
@@ -1672,6 +2027,7 @@ static void handle_memread(void) {
   buffers[ERRORBUFFER_IDX].lastused = bytes;
   error_buffer[bytes] = 13;
 }
+#endif
 
 /* --- M-W --- */
 /* helper function for copying to capture buffer, needed twice */
@@ -1692,6 +2048,39 @@ static void capture_fl_data(uint16_t address, uint8_t length) {
     capture_buffer = NULL;
 }
 
+
+#if defined(CONFIG_MD_IDENT) && defined(CONFIG_LOADER_GEOS)
+/* Look up datacrc in the CRC table, on a match mark the loader as */
+/* detected and set its RX/TX functions. Returns the loader type.   */
+static uint8_t detect_loader(void) {
+  const struct fastloader_crc_s *crcptr = fl_crc_table;
+  uint8_t loader;
+
+  while ( (loader = pgm_read_byte(&crcptr->loadertype)) != FL_NONE ) {
+    if (datacrc == pgm_read_word(&crcptr->crc))
+      break;
+
+    crcptr++;
+  }
+
+  /* Set RX/TX function pointers */
+  if (loader != FL_NONE) {
+    detected_loader = loader;
+
+#ifdef HAVE_RXTX_TABLE
+    uint8_t index;
+
+    index = pgm_read_word(&crcptr->rxtx);
+
+    if (index != RXTX_NONE) {
+      fast_get_byte  = (fastloader_rx_t)pgm_read_word(&(fl_rxtx_table[index].rxfunc));
+      fast_send_byte = (fastloader_tx_t)pgm_read_word(&(fl_rxtx_table[index].txfunc));
+    }
+#endif
+  }
+  return loader;
+}
+#endif
 
 static void handle_memwrite(void) {
   uint16_t address;
@@ -1743,6 +2132,9 @@ static void handle_memwrite(void) {
   }
 
   /* Figure out the fastloader based on the current CRC */
+#if defined(CONFIG_MD_IDENT) && defined(CONFIG_LOADER_GEOS)
+  uint8_t loader = detect_loader();
+#else
   const struct fastloader_crc_s *crcptr = fl_crc_table;
   uint8_t loader;
 
@@ -1768,6 +2160,7 @@ static void handle_memwrite(void) {
     }
 #endif
   }
+#endif
 
   /* partially capture uploaded data */
   if (capture_buffer != NULL)
@@ -2829,6 +3222,10 @@ static void parse_xcommand(void) {
     break;
 
   case 'R':
+#ifdef CONFIG_MD_IDENT
+    /* XR, XR<key>:name, XRALL:, XR=<key>[!], XR=AUTO */
+    parse_xr();
+#else
     /* Set Rom-file */
     if (command_buffer[2] == ':') {
       if (command_length > ROM_NAME_LENGTH+3) {
@@ -2840,6 +3237,7 @@ static void parse_xcommand(void) {
       /* Clear rom name */
       rom_filename[0] = 0;
     }
+#endif
     break;
 
   case 'S':
@@ -3160,6 +3558,28 @@ void parse_doscommand(void) {
     break;
 
   case 'G':
+#ifdef CONFIG_MD_IDENT
+#  ifdef CONFIG_LOADER_GEOS
+    /* CMD FD/HD: "GEOS" copies the GEOS turbo from the drive ROM to */
+    /* its RAM, the computer then starts it with M-E $040F without   */
+    /* uploading anything. Its layout is the one of the 1581 turbo   */
+    /* (the MegaPatch FD drivers use its symbols): act as if the     */
+    /* 1581 turbo of Configure 2.1 (CRC class 0xC947) was uploaded.  */
+    if (command_length >= 4 && !memcmp_P(command_buffer, PSTR("GEOS"), 4)) {
+      previous_loader = FL_NONE;
+      datacrc = 0xc947;
+      detect_loader();
+      break;
+    }
+#  endif
+    /* CMD FD: G-D returns one byte, non-zero if the disk was changed */
+    if (command_length == 3 && command_buffer[1] == '-' && command_buffer[2] == 'D') {
+      error_buffer[0] = 0;
+      buffers[ERRORBUFFER_IDX].position = 0;
+      buffers[ERRORBUFFER_IDX].lastused = 0;
+      break;
+    }
+#endif
     /* Get-Partition */
     parse_getpartition();
     break;

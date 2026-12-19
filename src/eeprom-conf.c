@@ -44,6 +44,9 @@
 #endif
 
 uint8_t rom_filename[ROM_NAME_LENGTH+1];
+#ifdef CONFIG_MD_IDENT
+uint8_t rom_names[ROM_KEYS-1][ROM_NAME_LENGTH+1];
+#endif
 
 /**
  * struct storedconfig - in-eeprom data structure
@@ -58,12 +61,14 @@ uint8_t rom_filename[ROM_NAME_LENGTH+1];
  * @drvflags0  : 16 bits of drv mappings, organized as 4 nybbles.
  * @drvflags1  : 16 bits of drv mappings, organized as 4 nybbles.
  * @imagedirs  : Disk images-as-directory mode
- * @romname    : M-R rom emulation file name (zero-padded, but not terminated)
+ * @romname    : M-R rom emulation file name (zero-padded, but not terminated),
+ *               with CONFIG_MD_IDENT the one of identity VFAT
  * @active_bus : IEC or IEEE488
  * @menu_system_enabled : the buttons control the menu or set the device address
  * @lcd_contrast, @lcd_brightness : settings of the on-board display
  * @oled_dim   : seconds until the OLED dims, 0 always off, 255 always on
  * @flags2     : subset of globalflags2 (XEC+/XEC-)
+ * @romnames   : CONFIG_MD_IDENT only: the files of 1541, 1571, 1581, FD4K
  *
  * This is the data structure for the contents of the EEPROM.
  *
@@ -95,6 +100,9 @@ static EEMEM struct {
 #ifdef CONFIG_CVT
   uint8_t  flags2;
 #endif
+#ifdef CONFIG_MD_IDENT
+  uint8_t  romnames[ROM_KEYS-1][ROM_NAME_LENGTH];
+#endif
 } __attribute__((packed)) storedconfig;
 
 /**
@@ -125,6 +133,9 @@ void read_configuration(void) {
   file_extension_mode  = 1;                    /* Store x00 extensions except for PRG */
   set_drive_config(get_default_driveconfig()); /* Set the default drive configuration */
   memset(rom_filename, 0, sizeof(rom_filename));
+#ifdef CONFIG_MD_IDENT
+  memset(rom_names, 0, sizeof(rom_names));
+#endif
 
 #ifdef CONFIG_ONBOARD_DISPLAY
   /* Failsafe: PREV and NEXT held at power-on (see main.c) keep the */
@@ -270,6 +281,13 @@ void read_configuration(void) {
   }
 #endif
 
+#ifdef CONFIG_MD_IDENT
+  /* the struct starts at EEPROM address 0, so the address is the offset */
+  if (size >= (uintptr_t)&storedconfig.romnames + sizeof(storedconfig.romnames))
+    for (i = 0; i < ROM_KEYS-1; i++)
+      eeprom_read_block(rom_names[i], &storedconfig.romnames[i], ROM_NAME_LENGTH);
+#endif
+
   /* Prevent problems due to accidental writes */
   eeprom_safety();
 
@@ -319,6 +337,12 @@ void write_configuration(void) {
 #endif
 #ifdef CONFIG_CVT
   eeprom_write_byte(&storedconfig.flags2, globalflags2 & CVT_FSNAME);
+#endif
+#ifdef CONFIG_MD_IDENT
+  for (i = 0; i < ROM_KEYS-1; i++) {
+    memset(rom_names[i]+ustrlen(rom_names[i]), 0, ROM_NAME_LENGTH+1-ustrlen(rom_names[i]));
+    eeprom_write_block(rom_names[i], &storedconfig.romnames[i], ROM_NAME_LENGTH);
+  }
 #endif
 
   /* Calculate checksum over EEPROM contents */
