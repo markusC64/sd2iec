@@ -222,13 +222,13 @@ With `CONFIG_MD_LP` (needs `CONFIG_MULTIDRIVE`) an address can be an LP device: 
 
 ### Drive identity
 
-With `CONFIG_MD_IDENT` the answer to `M-R` depends on the image of the current partition, so GEOS MegaPatch, Wheels and C64 OS detect the drive that fits it without switching the `XR` file each time. A D64, D71 or D81 is a 1541, 1571 or 1581: it returns the identification bytes of that drive (`1541` etc. in the DOS version string) and uses the rom file of its identity. FAT, DNP and the other images are `VFAT` and behave as without the option. The sd2iec detection stays visible.
+With `CONFIG_MD_IDENT` the answer to `M-R` depends on the image of the current partition, so GEOS MegaPatch, Wheels and C64 OS detect the drive that fits it without switching the `XR` file each time. A D64, D71 or D81 is a 1541, 1571 or 1581: it returns the identification bytes of that drive (`1541` etc. in the DOS version string) and uses the rom file of its identity. FAT, DNP and the other images are `VFAT` and behave as without the option. The sd2iec detection stays visible. With `CONFIG_MULTIDRIVE` a disk image that is a drive of its own (the image a `DRIVES.CFG` line names, or a partition of a container image) is that drive: a DNP or a device with several drives is a CMD FD, a D64/D71/D81 a 1541/1571/1581, without sd2iec detection. The identity is then per device, `10:XR = VFAT` in `DRIVES.CFG` sets it each time the file is read (e.g. for a DNP used with the sd2iec native driver of MegaPatch), and the rom files are only searched in the root of the first FAT partition.
 
 | Command | Action |
 |---|---|
 | `XR1541:name`, `XR1571:name`, `XR1581:name`, `XRFD4K:name`, `XRVFAT:name` | Rom file of an identity, searched like the `XR` file. `XRVFAT` is the old `XR` file. `XR<key>:` clears one, `XRALL:` all. `XW` saves them. |
 | `XR` | Lists the files that are set: `03,1541:DOS1541.IMG 1581:DOS1581.IMG,00,00`. |
-| `XR=1541`, `XR=1571`, `XR=1581`, `XR=FD4K`, `XR=VFAT`, `XR=AUTO` | Forces an identity until the next restart, `AUTO` is the automatic choice again. With `!` appended (`XR=1581!`) the sd2iec detection is hidden: addresses that aren't emulated return zeros. `FD4K` (CMD FD, `CMD FD` at `$FEA0`, `4000` at `$FEF0`) never shows it. |
+| `XR=1541`, `XR=1571`, `XR=1581`, `XR=FD4K`, `XR=VFAT`, `XR=AUTO` | Forces an identity until the next restart (with `CONFIG_MULTIDRIVE`: of the current device, until `DRIVES.CFG` is read again), `AUTO` is the automatic choice again. With `!` appended (`XR=1581!`) the sd2iec detection is hidden: addresses that aren't emulated return zeros. `FD4K` (CMD FD, `CMD FD` at `$FEA0`, `4000` at `$FEF0`) never shows it. |
 
 `XR:name` returns `30,SYNTAX ERROR` on purpose, MegaPatch sends `XR:DOS1581.BIN` and ignores the error. For the CMD FD drivers of MegaPatch `M-R $2A00` (partition types), `M-R $2C68` (current partition), `G-D` (always 0) and the `GEOS` command (taken as an upload of the 1581 turbo, needs `CONFIG_LOADER_GEOS`) are emulated as well.
 

@@ -98,6 +98,10 @@ typedef struct {
   uint8_t lp;                 /* an LP device: it only listens and     */
                               /*   records everything in a file (lp.c) */
 #endif
+#ifdef CONFIG_MD_IDENT
+  uint8_t romsel;             /* identity forced by XR=, 0 = automatic */
+                              /*   (not saved, see doscmd.c)          */
+#endif
 } md_device_t;
 
 #ifdef CONFIG_MULTIDRIVE

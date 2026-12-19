@@ -1078,6 +1078,90 @@ static uint8_t read_line(FIL *fh, uint32_t *pos) {
   }
 }
 
+#ifdef CONFIG_MD_IDENT
+/* ------------------------------------------------------------------------- */
+/*  Identity of a device: "<address> : XR = <identity>", like XR=<identity>  */
+/* ------------------------------------------------------------------------- */
+
+/**
+ * ident_head - parse the start of an XR line
+ * @line: 0-terminated line, ASCII; a line end ends it as well
+ * @h   : receives address, addr_start and addr_len, drive MD_IDENT_LINE
+ *
+ * Returns the offset of the identity, 0 if it is no XR line.
+ */
+static uint8_t ident_head(uint8_t *line, md_head_t *h) {
+  uint8_t i = 0;
+
+#define BLANKS() while (line[i] == ' ' || line[i] == '\t') i++
+
+  BLANKS();
+  h->addr_start = i;
+  h->address    = 0;
+  while (isdigit(line[i]) && i - h->addr_start < 3)
+    h->address = h->address * 10 + (line[i++] - '0');
+  h->addr_len = i - h->addr_start;
+  if (h->addr_len == 0 ||
+      (h->address != 0 && (h->address < 4 || h->address > 30)))
+    return 0;
+  BLANKS();
+  if (line[i++] != ':')
+    return 0;
+  BLANKS();
+  if ((line[i] & 0xdf) != 'X' || (line[i + 1] & 0xdf) != 'R')
+    return 0;
+  i += 2;
+  BLANKS();
+  if (line[i++] != '=')
+    return 0;
+  BLANKS();
+  h->drive = MD_IDENT_LINE;
+#ifdef CONFIG_MD_CONTAINERS
+  h->force = 0;
+#endif
+  return i;
+
+#undef BLANKS
+}
+
+_Static_assert(MD_MAX_DEVICES <= 8, "apply_ident: one bit per device");
+
+/**
+ * apply_ident - apply an XR line in the second pass of md_load
+ * @line: the line, modified in place
+ * @done: one bit per device that got its identity already
+ *
+ * The first valid XR line of a device counts, like the first line of
+ * a drive. An invalid identity makes the line a comment. Returns 1 if
+ * it is an XR line, valid or not.
+ */
+static uint8_t apply_ident(uint8_t *line, uint8_t *done) {
+  md_head_t h;
+  uint8_t   ofs, dev, sel;
+  uint8_t   *p;
+
+  ofs = ident_head(line, &h);
+  if (!ofs)
+    return 0;
+
+  dev = find_device(file_key(h.address));
+  if (dev == MD_NO_DEVICE || md_is_lp(dev) || (*done & (1 << dev)))
+    return 1;
+
+  p = line + ofs;
+  strip_trailing(p);
+  for (; *p; p++)
+    if (*p >= 'a' && *p <= 'z')
+      *p -= 'a' - 'A';
+  p = line + ofs;
+  sel = ident_parse(p, ustrlen(p));
+  if (sel != 0xff) {
+    md_dev[dev].romsel = sel;
+    *done |= 1 << dev;
+  }
+  return 1;
+}
+#endif
 
 /**
  * md_edit_load - read the drive lines of DRIVES.CFG for editing
@@ -1298,6 +1382,19 @@ uint8_t md_edit_save(md_edit_t *tab, uint8_t count, uint8_t create) {
           break;
         }
     }
+#ifdef CONFIG_MD_IDENT
+    else if (!midline && ident_head(line, &h)) {
+      /* an XR line follows the first remaining drive of its device, */
+      /* and is dropped with the last one                             */
+      for (i = 0; i < count; i++) {
+        if (tab[i].file_address != h.address)
+          continue;
+        e = &tab[i];
+        if (!(e->flags & MDE_REMOVED))
+          break;
+      }
+    }
+#endif
 
     if (e == NULL) {
       res = put(&out, line, len);
@@ -1450,6 +1547,9 @@ static void md_load(uint8_t prev_address) {
   uint32_t pos;
   uint8_t  i, d, pass;
   uint8_t  saved_error, saved_track, saved_sector;
+#ifdef CONFIG_MD_IDENT
+  uint8_t  ident_done = 0;
+#endif
   uint8_t  name[MD_CFG_NAME_MAX + 1];
   buffer_t *save;
   md_head_t h;
@@ -1506,6 +1606,11 @@ static void md_load(uint8_t prev_address) {
     pos = 0;
     while (read_line(&fh, &pos)) {
       if (pass) {
+#ifdef CONFIG_MD_IDENT
+        /* read to the end even with all slots used, for the XR lines */
+        if (apply_ident(command_buffer, &ident_done))
+          continue;
+#endif
         if (md_slots >= MD_MAX_SLOTS)
           continue;
 #ifdef CONFIG_MD_LP

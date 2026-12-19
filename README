@@ -778,7 +778,8 @@ Supported commands:
     XR1541:name  rom file for 1541 (D64)
     XR1571:name  rom file for 1571 (D71)
     XR1581:name  rom file for 1581 (D81)
-    XRFD4K:name  rom file for CMD FD (only with XR=FD4K)
+    XRFD4K:name  rom file for CMD FD (a DNP or a container that is a
+                 device of its own, see below, or XR=FD4K)
     XRVFAT:name  rom file without an image (also DNP, D80/D82 etc.)
     XR<key>:     clears the file of that identity
     XRALL:       clears the files of all identities
@@ -789,22 +790,40 @@ Supported commands:
 
   Any other XR command, also XR:name, is a syntax error (this is on
   purpose: MegaPatch sends XR:DOS1581.BIN and ignores the error). The
-  files are searched in the three locations above. The file set with
-  the old XR:name becomes the VFAT one. XW saves all of them.
+  files are searched in the three locations above; with
+  CONFIG_MULTIDRIVE only in the root directory of the first FAT
+  partition, one set of files for all devices. The file set with the
+  old XR:name becomes the VFAT one. XW saves all of them.
 
-  The identity is chosen automatically: a D64/D71/D81 is a
-  1541/1571/1581 that uses the rom file of its identity, as if it had
-  been set with XR. Everything else (FAT, DNP, D80/D82) is VFAT and
-  behaves as without CONFIG_MD_IDENT; a DNP stays VFAT because the
-  sd2iec native drivers of GEOS are meant for it. The sd2iec detection
-  stays visible.
+  The identity is chosen automatically:
+  - An image entered with CD: a D64/D71/D81 is a 1541/1571/1581 that
+    uses the rom file of its identity, as if it had been set with XR.
+    Everything else (FAT, DNP, D80/D82) is VFAT and behaves as without
+    CONFIG_MD_IDENT; a DNP stays VFAT because the sd2iec native drivers
+    of GEOS are meant for it. The sd2iec detection stays visible.
+  - With CONFIG_MULTIDRIVE, an image that can't be changed (it is the
+    disk image a drive was set up with, or a partition of a container
+    image) is the drive itself: a DNP, or one of several drives of the
+    device, is a CMD FD, a D64/D71/D81 is a 1541/1571/1581. The sd2iec
+    detection is suppressed: M-R of an address that isn't emulated
+    returns zeros instead of the error channel. So each device of a
+    DRIVES.CFG like
+
+      9:0 = //GEOS/BOOT.D64
+      10:0 = //GEOS/WORK.D81
+      11:0 = //GEOS/BIG.DNP
+
+    is detected by GEOS MegaPatch, Wheels and C64 OS as the drive it
+    emulates.
 
   Every identity but VFAT returns the identification bytes of its drive
   at their ROM addresses ("1541" etc. in the DOS version string, "CMD
   FD" at $FEA0, "4000" at $FEF0), ahead of a rom file, so programs that
   look for them find the drive even without one.
 
-  The identity can be forced until the next restart:
+  The identity can be forced until the next restart (with
+  CONFIG_MULTIDRIVE: of the current device, until the next restart or
+  reload of DRIVES.CFG):
 
     XR=1541, XR=1571, XR=1581  identity with sd2iec detection
     XR=1541!, ...              identity without sd2iec detection: M-R
@@ -815,6 +834,18 @@ Supported commands:
     XR=VFAT                    as without CONFIG_MD_IDENT
     XR=VFAT!                   neither a drive nor an sd2iec
     XR=AUTO                    automatic again
+
+  With CONFIG_MULTIDRIVE a line in DRIVES.CFG (see "Multiple drives"
+  below)
+
+    10:XR = VFAT
+
+  sets the identity of a device each time the file is read, the same
+  values as after XR= are allowed. This is e.g. needed for a DNP that
+  is a drive of its own but should be used with the sd2iec native
+  driver of GEOS MegaPatch: the automatic choice would make it a CMD
+  FD. XR= overrides the line until the file is read again, XR=AUTO
+  switches to the automatic choice, not back to the line.
 
   The X status shows R, "=" if forced, the identity and "!" if the
   detection is suppressed, instead of the file name. The file names are
@@ -1042,6 +1073,11 @@ Rules:
   (CONFIG_COMMAND_BUFFER_SIZE) are ignored.
 - If a drive is listed twice, the first line counts. Lines of a CBM DOS
   2 device for drives above 1 are ignored.
+- With CONFIG_MD_IDENT a line "address:XR = identity" sets the drive
+  identity of the device, see "Drive identity" above. The first valid
+  XR line of a device counts, an invalid one is a comment. When XW
+  stores an address change (see below), the XR line of the device gets
+  the new address like its drive lines.
 - Do not give the same disk image to two drives, writing to it from
   both drives corrupts it.
 

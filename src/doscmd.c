@@ -1603,8 +1603,15 @@ static void handle_memexec(void) {
 /* Automatic, from the image of the current partition: D64/D71/D81    */
 /* are 1541/1571/1581 with the rom file of their key, everything else */
 /* (FAT, DNP, D80/D82, ...) is VFAT, which is the behaviour without   */
-/* CONFIG_MD_IDENT. XR=<key>[!] forces an identity ("!": no sd2iec    */
-/* detection, FD4K never has one), XR=AUTO goes back to automatic.    */
+/* CONFIG_MD_IDENT. With CONFIG_MULTIDRIVE, an image that is the      */
+/* locked root of its drive or a partition of a container (it can't   */
+/* be changed, the device is that drive) is the drive itself, without */
+/* sd2iec detection: D64/D71/D81 -> 1541/1571/1581, DNP or a device   */
+/* with more than one drive -> FD4K.                                  */
+/* XR=<key>[!] forces an identity ("!": no sd2iec detection, FD4K     */
+/* never has one), XR=AUTO goes back to automatic. With               */
+/* CONFIG_MULTIDRIVE this is per device, also as "<address>:XR = key" */
+/* in DRIVES.CFG.                                                     */
 /*                                                                    */
 /* Without detection, addresses that aren't emulated return zeros.    */
 /* Every key but VFAT also returns the fixed bytes of its drive       */
@@ -1639,7 +1646,15 @@ static const PROGMEM ident_bytes_t ident_bytes[] = {
   { ROM_FD4K, 0xfef0, 4, { '4','0','0','0' } },
 };
 
-static uint8_t romsel;  /* XR=, 0 = automatic */
+static uint8_t romsel_single;  /* XR= while no DRIVES.CFG is active, 0 = automatic */
+
+static uint8_t *romsel_ptr(void) {
+#ifdef CONFIG_MULTIDRIVE
+  return md_active ? &md_dev[md_cur].romsel : &romsel_single;
+#else
+  return &romsel_single;
+#endif
+}
 
 static uint8_t *rom_name(uint8_t key) {
   return key == ROM_VFAT ? rom_filename : rom_names[key];
@@ -1661,9 +1676,9 @@ static uint8_t rom_key(const uint8_t *str) {
  * @len: its length
  *
  * Returns the value for romsel (0 for AUTO), 0xff if it is no valid
- * identity.
+ * identity. Also used for the XR lines of DRIVES.CFG.
  */
-static uint8_t ident_parse(const uint8_t *str, uint8_t len) {
+uint8_t ident_parse(const uint8_t *str, uint8_t len) {
   uint8_t key, sel;
 
   if (len == 4 && !memcmp_P(str, PSTR("AUTO"), 4))
@@ -1681,21 +1696,56 @@ static uint8_t ident_parse(const uint8_t *str, uint8_t len) {
   return sel;
 }
 
+#ifdef CONFIG_MULTIDRIVE
+/* Non-zero if the current device has more than one drive */
+static uint8_t ident_choice(void) {
+  uint8_t i, n = 0;
+
+  if (!md_active)
+    return 0;
+  for (i = 0; i < md_slots; i++)
+    if (md_slot_dev[i] == md_cur)
+      n++;
+  return n > 1;
+}
+#endif
+
 /* Identity of the current partition: key, ROM_FORCED, ROM_HIDDEN */
 static uint8_t ident_current(void) {
-  if (romsel)
-    return romsel;
+  uint8_t sel = *romsel_ptr();
+  uint8_t key;
 
-  if (partition[current_part].fop == &d64ops) {
-    switch (partition[current_part].imagetype & D64_TYPE_MASK) {
-    case D64_TYPE_D41: return ROM_1541;
-    case D64_TYPE_D71: return ROM_1571;
-    case D64_TYPE_D81: return ROM_1581;
-    }
+  if (sel)
+    return sel;
+
+  if (partition[current_part].fop != &d64ops)
+    return ROM_VFAT;
+
+  switch (partition[current_part].imagetype & D64_TYPE_MASK) {
+  case D64_TYPE_D41: key = ROM_1541; break;
+  case D64_TYPE_D71: key = ROM_1571; break;
+  case D64_TYPE_D81: key = ROM_1581; break;
+#ifdef CONFIG_MULTIDRIVE
+  case D64_TYPE_DNP: key = ROM_FD4K; break;
+#endif
+  default:           return ROM_VFAT;
   }
 
-  /* FAT, and a DNP: the sd2iec native drivers of GEOS are meant for it */
-  return ROM_VFAT;
+#ifdef CONFIG_MULTIDRIVE
+  /* the image is the drive: no sd2iec detection */
+  if (md_root_locked(current_part) || md_in_container(current_part)) {
+    if (ident_choice())
+      key = ROM_FD4K;
+    return key | ROM_HIDDEN;
+  }
+
+  /* An image entered with CD, a DNP: the sd2iec native drivers of */
+  /* GEOS are meant for it                                         */
+  if (key == ROM_FD4K)
+    return ROM_VFAT;
+#endif
+
+  return key;
 }
 
 /* XR: list the rom files that are set as "key:name", separated by */
@@ -1752,7 +1802,7 @@ static void parse_xr(void) {
     sel = ident_parse(command_buffer + 3, command_length - 3);
     if (sel == 0xff)
       goto syntax;
-    romsel = sel;
+    *romsel_ptr() = sel;
     return;
   }
 
@@ -1788,8 +1838,11 @@ uint8_t *ident_status(uint8_t *msg) {
 
 /* Read bytes of the rom file of a key into error_buffer, searched as */
 /* without CONFIG_MD_IDENT: in the current directory, the root of the */
-/* current partition, the root of the first partition. Returns        */
-/* non-zero if successful.                                            */
+/* current partition, the root of the first partition. With           */
+/* CONFIG_MULTIDRIVE only in the root of the first FAT volume: a      */
+/* device can be an image, a locked directory or a container, the     */
+/* rom files are one set for all of them. Returns non-zero if         */
+/* successful.                                                        */
 static uint8_t rom_read(uint8_t key, uint16_t address, uint8_t bytes) {
   uint8_t *name = rom_name(key);
   FRESULT  res;
@@ -1798,6 +1851,17 @@ static uint8_t rom_read(uint8_t key, uint16_t address, uint8_t bytes) {
   if (!name[0])
     return 0;
 
+#ifdef CONFIG_MULTIDRIVE
+  {
+    DWORD dir = fatvol[0].cdir;
+
+    fatvol[0].cdir = 0;
+    res = f_open(&fatvol[0], &romfile, name, FA_READ | FA_OPEN_EXISTING);
+    fatvol[0].cdir = dir;
+    if (res != FR_OK)
+      return 0;
+  }
+#else
   partition[current_part].fatfs->cdir = partition[current_part].current_dir.fat;
   res = f_open(partition[current_part].fatfs, &romfile, name, FA_READ | FA_OPEN_EXISTING);
   if (res != FR_OK) {
@@ -1810,6 +1874,7 @@ static uint8_t rom_read(uint8_t key, uint16_t address, uint8_t bytes) {
         return 0;
     }
   }
+#endif
 
   address -= 0x8000;
   if (f_size(&romfile) < 32*1024U)
@@ -1868,7 +1933,7 @@ static void handle_memread(void) {
     /* CMD FD: partition types of partitions 0-31, the CMD codes */
     /* are the D64_TYPE_* 1-4, 0 for none or FAT                 */
     for (i = 0; i < bytes; i++) {
-      uint8_t part = i - 1;
+      uint8_t part = md_number_part(i);
       uint8_t type = 0;
 
       if (i && part < max_part && partition[part].fop == &d64ops) {
@@ -1881,7 +1946,7 @@ static void handle_memread(void) {
 
   } else if (address == 0x2c68 && command_buffer[5] == 1) {
     /* CMD FD: number of the current partition */
-    error_buffer[0] = current_part + 1;
+    error_buffer[0] = md_part_number(current_part);
 
   } else {
     if (address < 0x8000 || !rom_read(key, address, bytes)) {
