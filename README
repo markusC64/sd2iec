@@ -1292,6 +1292,23 @@ XVL:name. Firmware built with CONFIG_MD_NO_ADDR_STORE=y never writes
 DRIVES.CFG on XW: the address is part of the configuration of the
 software anyway (GEOS, C64 OS), so it is changed in the file by hand.
 
+LCD menu
+--------
+On boards with the on-board display and menu (petSD+, cbmSD-mini) the
+main menu entry "Configure drives" replaces "Change device number". It
+lists the drives of DRIVES.CFG and allows to add and remove devices and
+drives, to change addresses and drive numbers and to choose a directory
+or disk image with a file browser (and the FAT partition, if the card
+has more than one). The own address is shown as *<address>, changing it
+changes the EEPROM address. "Save and exit" writes DRIVES.CFG line by
+line, own comments and blank lines are kept, and reads it again, also
+with XVA-. This discards the drives set up by command, which the menu
+does not show. Without DRIVES.CFG, changing only the address stores it
+in the EEPROM as before and no file is created.
+
+With multiple drives "Browse files" first asks for the drive to browse.
+The status screen shows all bus addresses instead of "Device ID".
+
 
 Card change
 -----------
@@ -1313,8 +1330,6 @@ Limitations
 - The disk swap list (XS, AUTOSWAP.LST, swap buttons) belongs to the
   device of the drive it was set up for: the buttons change the image
   of that drive, CD and CP only end it on that device.
-- On boards with the on-board display and menu (petSD+, cbmSD-mini)
-  there is no menu for the drives yet, use DRIVES.CFG or XV.
 - If the card has more FAT partitions than the pool has drives, the
   single drive turned into a device by the first XV+ only gets the first
   ones.

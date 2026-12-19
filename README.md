@@ -210,7 +210,7 @@ With `CONFIG_MULTIDRIVE` sd2iec answers on up to 8 bus addresses. Each address i
 
 A device with drive 0 is a CBM DOS 2 drive (single, or dual with drive 0 and 1, `$` lists both, reading searches drive 1 too). A device without drive 0 is a CMD drive: drives 1 to 9 are its partitions, `CP` selects one, `$=P` lists them. Each drive is confined to its directory or image, `//` and left arrow stop there. The path is written like a `CD` command typed on the C64, a partition number in front selects the FAT partition. Other lines are comments.
 
-`XV` sets up drives by command, `XVA-` stops reading the file. `U0>` and `M-W 119` change the address of the addressed device, `XW` writes the new address into `DRIVES.CFG` (not with `CONFIG_MD_NO_ADDR_STORE`). A card change reads the file of the new card, also while the bus is idle. Details in `README`, section "Multiple drives". The petSD+ and cbmSD-mini menu has no drives menu yet.
+`XV` sets up drives by command, `XVA-` stops reading the file. `U0>` and `M-W 119` change the address of the addressed device, `XW` writes the new address into `DRIVES.CFG` (not with `CONFIG_MD_NO_ADDR_STORE`). A card change reads the file of the new card, also while the bus is idle. Details in `README`, section "Multiple drives". On the petSD+ and cbmSD-mini the menu entry "Configure drives" (in place of "Change device number") edits `DRIVES.CFG`, and "Browse files" first asks for the drive.
 
 ### Container images
 

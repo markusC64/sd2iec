@@ -106,6 +106,9 @@ ifeq ($(CONFIG_ONBOARD_DISPLAY),y)
   # On-board display and menu with its own key handling and IEEE-488 driver
   SRC := $(filter-out timer.c diskchange.c ieee.c,$(SRC))
   SRC += timer-menu.c menu.c diagnose.c avr/lcd-onboard.c
+  ifeq ($(CONFIG_MULTIDRIVE),y)
+    SRC += menu-drives.c
+  endif
   ifeq ($(CONFIG_HAVE_IEEE),y)
     SRC += ieee-nils.c
   endif
