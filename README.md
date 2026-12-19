@@ -32,6 +32,7 @@ All together:
 - D67 disk images (2040/3040 with DOS 1), build option `CONFIG_D67`, the same format as in NODISKEMU
 - GEOS files as CVT on FAT, the `,V` open mode, `CCVT` and single VLIR records with `P`, build option `CONFIG_CVT`, see [GEOS files and CVT](#geos-files-and-cvt)
 - Drive identity: a D64/D71/D81 answers `M-R` as a 1541/1571/1581 with its own rom file, `XR=` forces one, build option `CONFIG_MD_IDENT`, see [Drive identity](#drive-identity)
+- Multiple drives: up to 8 bus addresses with their own drives (directories or disk images), set up in `DRIVES.CFG` or with `XV`, build option `CONFIG_MULTIDRIVE`, see [Multiple drives](#multiple-drives)
 - `E?:name` shows what a file physically is: type extension, x00, CVT, long and 8.3 name, and whether the name is the one sd2iec would write
 - Command log for debugging: `XK+` writes the bus commands, OPENs and the answers to `CMDLOG.TXT`, build option `CONFIG_CMD_LOG`
 
@@ -113,7 +114,7 @@ With JiffyDOS X commands need quotes, `@"XE5"`: `@X` is a JiffyDOS command (dest
 
 | Command | Action | XW | Default |
 |---|---|---|---|
-| `X` | Shows the current settings, the ones `XW` saves, in the error channel: `03,E01-:*+:ET-:I00:N-:H-:O45:R,08,00`.<br>Fixed order, a field ends with `:`: `E` extension mode and hiding flag (`<` in place of the `:` when `XEL` locked them), `*` 1581 style matching, `ET` strict file type, `EB` XEB write and read flag (`EB00-`, only with `CONFIG_XEB`), `EC` CVT names (`EC-`, only with `CONFIG_CVT`), `K` command log (`K-`, only with `CONFIG_CMD_LOG`), `I` image display, `N` fast format, `H` hidden flag in images, `O` OLED dim time (OLED builds only), `R` file name of `XR` (empty without one), with `CONFIG_MD_IDENT` the identity instead (`R1581`, `=` if forced, `!` without sd2iec detection). Flags are `+` or `-`, numbers have two digits. The track is the device address, the sector 0. | | |
+| `X` | Shows the current settings, the ones `XW` saves, in the error channel: `03,E01-:*+:ET-:I00:N-:H-:O45:R,08,00`.<br>Fixed order, a field ends with `:`: `E` extension mode and hiding flag (`<` in place of the `:` when `XEL` locked them), `*` 1581 style matching, `ET` strict file type, `EB` XEB write and read flag (`EB00-`, only with `CONFIG_XEB`), `EC` CVT names (`EC-`, only with `CONFIG_CVT`), `K` command log (`K-`, only with `CONFIG_CMD_LOG`), `I` image display, `N` fast format, `H` hidden flag in images, `VA` reading of `DRIVES.CFG` (only with `CONFIG_MULTIDRIVE`), `O` OLED dim time (OLED builds only), `R` file name of `XR` (empty without one), with `CONFIG_MD_IDENT` the identity instead (`R1581`, `=` if forced, `!` without sd2iec detection). Flags are `+` or `-`, numbers have two digits. The track is the device address, the sector 0. | | |
 | `X?` | Extended version: version, processor type of the build and suffix of the config file, usually the short name of the board. | | |
 | `XW` | Writes the settings to the EEPROM: the ones marked in the XW column, the device address and, on boards with an on-board display, the bus, the menu setting, brightness and contrast. With a device address changed by software, sd2iec starts with it unless the address jumpers differ from their setting at the time of the save. Hardware overrides software, so a board stays reachable when its saved address is taken by another device on the bus. | | |
 | `XEn` | Extension mode, how files on FAT are written:<br>`0` never x00 files<br>`1` x00 for SEQ, USR and REL, not for PRG<br>`2` always x00<br>`3` file extension SEQ, USR, REL, no x00 header<br>`4` as 3, also for PRG<br>`5` as 4, characters FAT cannot store are escaped, only with `CONFIG_XE5`.<br>Modes 3 to 5 turn extension hiding on.<br>Mode 5 writes characters FAT cannot store as hex in curly braces: codes below 32 or above 95 (shifted letters too), `:/\*"<>?`, a leading `.`, a trailing `.` or space. A run of them shares one pair of braces, `A/B` is `A{2F}B`. Listings show the decoded name, in upper case if FAT stores lower case. Names are case sensitive, trailing shifted spaces are dropped. DOS device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9`) get an empty `{}` in front. A directory, or a file without type extension, whose name ends in `.PRG`, `.SEQ`, `.USR` or `.REL` gets an empty `{}` appended.<br>PRG files with the extension D64, D41, D71, D81, DNP or M2I are always written without x00 header and without `.PRG`. | yes | 1 |
@@ -130,6 +131,10 @@ With JiffyDOS X commands need quotes, `@"XE5"`: `@X` is a JiffyDOS command (dest
 | `XK+` / `XK-` | Only with `CONFIG_CMD_LOG`, a debugging aid. Appends every command on the command channel, every OPEN with its name and every CLOSE to `CMDLOG.TXT` in the root directory of partition 0, one line per entry: `08/15 K 4D 2D 52 C5 E5 02  M-R...` is device and secondary address, kind (`K` command, `O` open, `A` answer, `C` close, `L` fastloader), the bytes in hex and as text. After each command and OPEN an `A` line shows the error channel, after `M-R` the bytes read. A running fastloader is not logged, an `L` line shows its number in the firmware, start address and CRC. `XK+` and `XK-` are logged themselves. The file only grows. | no | off |
 | `XDdrv=val` | Drive slots, only for boards with several drive types (the `uIEC` build, SD and ATA). `drv` is the slot 0 to 7, `val`: `0` master ATA, `1` slave ATA, `4` primary SD/MMC, `5` secondary SD/MMC, `6` reserved, `15` no device. Only devices of the board can be set, a device cannot be in two slots. Reordering ATA devices is discouraged, use the master/slave jumpers. Setting all slots to `15` resets the configuration.<br>`XD?` shows it, `03,D:00=04:01=00:02=01,10,01`: track is the device address, sector is status information. | yes | board default |
 | `XR:name` / `XR` | File for `M-R` emulation / disable it. A ROM image of a 1541, 1571 or 1581, headers are skipped, name up to 16 characters. It is searched in the current directory, in the root of the current partition and in the root of the first partition. Answers `M-R` from `$8000` to `$FFFF`, the internal table is used if the file is missing or unreadable. Needed where detection reads large parts of the ROM (GEOS), lowers fastloader compatibility, most fastloaders accept only the 1541 variant.<br>With `CONFIG_MD_IDENT` one file per identity instead, see [Drive identity](#drive-identity). | yes | none |
+| `XV+a:d=path` | Only with `CONFIG_MULTIDRIVE`. Sets up drive `d` of device `a` with a directory or disk image, written like a line of `DRIVES.CFG`, see [Multiple drives](#multiple-drives). Address 0 is the own address. A relative path starts in the current directory of the device that gets the command. A new address creates the device. | no | |
+| `XV-a:d`, `XV-a`, `XV-` | Only with `CONFIG_MULTIDRIVE`. Deletes drive `d` of device `a`, device `a`, or all devices: sd2iec is a single drive again. | no | |
+| `XVL`, `XVL:name` | Only with `CONFIG_MULTIDRIVE`. Reads `DRIVES.CFG`, or another file in the root of the first partition, now, also with `XVA-`. All files are closed first. | no | |
+| `XVA+` / `XVA-` | Only with `CONFIG_MULTIDRIVE`. Read `DRIVES.CFG` at power-on and after a card change, or not. Skipping the EEPROM settings at power-on acts as `XVA-`. | yes | on |
 | `XS:name` / `XS` | Set up a swap list / disable it. Text file with one image or directory per line (anything `CD` accepts), `;` starts a comment, empty lines are ignored, ASCII, or PETSCII if the first line is `#PETSCII`. The NEXT and PREV buttons walk through it and wrap around, both together go to the first entry (HOME). Without an active list `AUTOSWAP.LST` in the current directory is used and drops out on `CD`. HOME without it generates `AUTOSWAP.GEN` with all images of the directory, rename it to `AUTOSWAP.LST` to keep it. | | none |
 | `XT1text`, `XT2text` | Show `text` on line 1 or 2 of the LCD, the line is cleared first. Builds with `CONFIG_LCD_DISPLAY`. | | |
 | `XTC` + command byte + data | Send a command byte and data bytes to the display controller, `OPEN15,8,15,"XTC"+CHR$(1)` clears the display. | | |
@@ -182,6 +187,24 @@ For one directory:
 5. Send `EC:name=TMPn` for every noted pair. Switch back to the source mode before the parent directory continues.
 
 Subdirectories are converted after their contents, so the names for `CD` stay valid. Disk images are files, their content is not changed.
+
+### Multiple drives
+
+With `CONFIG_MULTIDRIVE` sd2iec answers on up to 8 bus addresses. Each address is a device with its own drives, current partition and error channel, each drive is a directory or a disk image on the card. A sensible setting is `CONFIG_MAX_PARTITIONS=9` and `CONFIG_MAX_VOLUMES=2`: 8 drives on the first two FAT partitions. Without a configuration nothing changes.
+
+`DRIVES.CFG` in the root of the first partition sets up the drives, one line `address:drive = path` each, address 0 is the own address:
+
+```
+0:1  = //
+0:2  = //GAMES/
+0:3  = 2//BACKUP/
+9:0  = //CBM8050/DISK1.D80
+9:1  = //CBM8050/DISK2.D80
+```
+
+A device with drive 0 is a CBM DOS 2 drive (single, or dual with drive 0 and 1, `$` lists both, reading searches drive 1 too). A device without drive 0 is a CMD drive: drives 1 to 9 are its partitions, `CP` selects one, `$=P` lists them. Each drive is confined to its directory or image, `//` and left arrow stop there. The path is written like a `CD` command typed on the C64, a partition number in front selects the FAT partition. Other lines are comments.
+
+`XV` sets up drives by command, `XVA-` stops reading the file. `U0>` and `M-W 119` change the address of the addressed device, `XW` writes the new address into `DRIVES.CFG` (not with `CONFIG_MD_NO_ADDR_STORE`). A card change reads the file of the new card, also while the bus is idle. Details in `README`, section "Multiple drives". The petSD+ and cbmSD-mini menu has no drives menu yet.
 
 ### Drive identity
 

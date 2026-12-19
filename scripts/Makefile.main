@@ -125,6 +125,10 @@ ifeq ($(CONFIG_CMD_LOG),y)
   SRC += cmdlog.c
 endif
 
+ifeq ($(CONFIG_MULTIDRIVE),y)
+  SRC += multidrive.c
+endif
+
 ifeq ($(CONFIG_HAVE_EEPROMFS),y)
   SRC += eeprom-fs.c eefs-ops.c
 endif

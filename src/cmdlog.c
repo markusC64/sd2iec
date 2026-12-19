@@ -72,6 +72,7 @@
 #include "parser.h"
 #include "cmdlog.h"
 #include "flags.h"
+#include "multidrive.h"
 
 static FIL     logfile;
 static uint8_t line[24];
@@ -148,7 +149,7 @@ static void write_entry(uint8_t kind, uint8_t secondary, const uint8_t *data, ui
   f_lseek(&logfile, f_size(&logfile));
 
   pos = 0;
-  put_dec2(device_address);
+  put_dec2(MD_CUR_ADDRESS);
   put('/');
   put_dec2(secondary);
   put(' ');

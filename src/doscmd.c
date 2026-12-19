@@ -31,6 +31,7 @@
 #include "d64ops.h"
 #include "dirent.h"
 #include "diskchange.h"
+#include "multidrive.h"
 #include "diskio.h"
 #include "display.h"
 #include "eeprom-conf.h"
@@ -921,7 +922,7 @@ void do_chdir(uint8_t *parsestr) {
 static void parse_chdir(void) {
   do_chdir(command_buffer + 2);
 
-  if (globalflags & AUTOSWAP_ACTIVE)
+  if ((globalflags & AUTOSWAP_ACTIVE) && change_own_list())
     set_changelist(NULL, NULLSTRING);
 }
 
@@ -1348,13 +1349,21 @@ static void parse_changepart(void) {
   uint8_t *str;
   uint8_t part;
 
+#ifdef CONFIG_MULTIDRIVE
+  /* CBM DOS 2 drives have no partitions to change */
+  if (md_active && md_dev[md_cur].dual) {
+    set_error(ERROR_SYNTAX_UNKNOWN);
+    return;
+  }
+#endif
+
   if (command_buffer[1] == 'P') {
     clean_cmdbuffer();
     str  = command_buffer + 2;
     part = parse_partition(&str);
   } else {
     /* Shift-P - binary version */
-    part = command_buffer[2] - 1;
+    part = md_number_part(command_buffer[2]);
   }
 
   if(part>=max_part) {
@@ -1363,12 +1372,12 @@ static void parse_changepart(void) {
   }
 
   current_part = part;
-  if (globalflags & AUTOSWAP_ACTIVE)
+  if ((globalflags & AUTOSWAP_ACTIVE) && change_own_list())
     set_changelist(NULL, NULLSTRING);
 
   display_current_part(current_part);
 
-  set_error_ts(ERROR_PARTITION_SELECTED, part+1, 0);
+  set_error_ts(ERROR_PARTITION_SELECTED, md_part_number(part), 0);
 }
 
 
@@ -1484,7 +1493,7 @@ static void parse_getpartition(void) {
   }
 
   if (command_length == 3 || command_buffer[3] == 0xff)
-    part = current_part + 1;
+    part = md_part_number(current_part);
   else
     part = command_buffer[3];
 
@@ -1495,19 +1504,18 @@ static void parse_getpartition(void) {
   error_buffer[30] = 13;
   ptr = error_buffer;
 
-  if (part > max_part) {
-    /* Nonexisting partition - return empty answer */
-    ptr[30] = 13;
-    return;
-  }
-
   if (part == 0) {
     /* System partition - return static info */
     memcpy_P(ptr, system_partition_info, sizeof(system_partition_info));
     return;
   }
 
-  part -= 1;
+  part = md_number_part(part);
+  if (part >= max_part) {
+    /* Nonexisting partition - return empty answer */
+    ptr[30] = 13;
+    return;
+  }
 
   /* Create partition info */
   if (partition[part].fop == &d64ops) {
@@ -1519,7 +1527,7 @@ static void parse_getpartition(void) {
   }
   *ptr++ = 0xe2; // 1.6MB disk - "reserved" for HD
 
-  *ptr++ = part+1;
+  *ptr++ = md_part_number(part);
 
   /* Read partition label */
   memset(ptr, 0xa0, 16);
@@ -1565,7 +1573,7 @@ static void parse_initialize(void) {
   if (disk_state != DISK_OK)
     set_error_ts(ERROR_READ_NOSYNC,18,0);
   else
-    free_multiple_buffers(FMB_USER_CLEAN);
+    free_multiple_buffers(FMB_DEV_USER_CLEAN);
 }
 
 
@@ -2111,6 +2119,16 @@ static void handle_memwrite(void) {
 
   if (address == 119) {
     /* Change device address, 1541 style */
+#ifdef CONFIG_MULTIDRIVE
+    if (md_active) {
+      /* only the addressed device, until the next restart */
+      if (md_set_address(command_buffer[6] & 0x1f))
+        set_error(ERROR_SYNTAX_UNKNOWN);
+      else
+        display_address(command_buffer[6] & 0x1f);
+      return;
+    }
+#endif
     device_address = command_buffer[6] & 0x1f;
     display_address(device_address);
     return;
@@ -3057,7 +3075,7 @@ static void parse_user(void) {
     /* Reset - technically hard-reset */
     /* Faked because Ultima 5 sends UJ. */
 #ifdef CONFIG_ONBOARD_DISPLAY
-    free_multiple_buffers(FMB_USER);
+    free_multiple_buffers(FMB_DEV_USER);
     set_error(ERROR_DOSVERSION);
 #else
     set_key(KEY_RESET); // handled in mainloop / BUS_IDLE
@@ -3074,6 +3092,16 @@ static void parse_user(void) {
     if ((command_buffer[2] & 0x1f) == 0x1e &&
         command_buffer[3] >= 4 &&
         command_buffer[3] <= 30) {
+#ifdef CONFIG_MULTIDRIVE
+      if (md_active) {
+        /* only the addressed device, until the next restart */
+        if (md_set_address(command_buffer[3]))
+          set_error(ERROR_SYNTAX_UNKNOWN);
+        else
+          display_address(command_buffer[3]);
+        break;
+      }
+#endif
       device_address = command_buffer[3];
       display_address(device_address);
       break;
@@ -3176,7 +3204,7 @@ static void parse_xcommand(void) {
           globalflags |= EXTENSION_HIDING;
       }
     }
-    set_error_ts(ERROR_STATUS,device_address,0);
+    set_error_ts(ERROR_STATUS,MD_CUR_ADDRESS,0);
     break;
 
   case 'D':
@@ -3184,7 +3212,7 @@ static void parse_xcommand(void) {
 #ifdef NEED_DISKMUX
     str = command_buffer+2;
     if(*str == '?') {
-      set_error_ts(ERROR_STATUS,device_address,1);
+      set_error_ts(ERROR_STATUS,MD_CUR_ADDRESS,1);
       break;
     }
     num = parse_number(&str);
@@ -3282,8 +3310,19 @@ static void parse_xcommand(void) {
   case 'W':
     /* Write configuration */
     write_configuration();
-    set_error_ts(ERROR_STATUS,device_address,0);
+    set_error_ts(ERROR_STATUS,MD_CUR_ADDRESS,0);
+#ifdef CONFIG_MULTIDRIVE
+    /* address changes of the addressed device go to DRIVES.CFG */
+    md_store_address();
+#endif
     break;
+
+#ifdef CONFIG_MULTIDRIVE
+  case 'V':
+    /* Multi-drive: drives by command, DRIVES.CFG on/off */
+    md_xcommand();
+    break;
+#endif
 
   case 'R':
 #ifdef CONFIG_MD_IDENT
@@ -3324,7 +3363,7 @@ static void parse_xcommand(void) {
         /* XK+ itself marks where the log starts */
         cmdlog(CMDLOG_COMMAND, 15, command_buffer, command_length);
       }
-      set_error_ts(ERROR_STATUS,device_address,0);
+      set_error_ts(ERROR_STATUS,MD_CUR_ADDRESS,0);
     }
     break;
 #endif
@@ -3338,7 +3377,7 @@ static void parse_xcommand(void) {
       else
         globalflags &= (uint8_t)~POSTMATCH;
 
-      set_error_ts(ERROR_STATUS,device_address,0);
+      set_error_ts(ERROR_STATUS,MD_CUR_ADDRESS,0);
     }
     break;
 
@@ -3371,7 +3410,7 @@ static void parse_xcommand(void) {
       set_error(ERROR_SYNTAX_UNKNOWN);
     else
       /* plain X by itself, show the extended status */
-      set_error_ts(ERROR_STATUS, device_address, 0);
+      set_error_ts(ERROR_STATUS, MD_CUR_ADDRESS, 0);
 
     break;
   }

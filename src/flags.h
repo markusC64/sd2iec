@@ -27,7 +27,7 @@
 #define FLAGS_H
 
 /* Optional features with flags in globalflags2 */
-#if defined(CONFIG_CVT) || defined(CONFIG_CMD_LOG)
+#if defined(CONFIG_CVT) || defined(CONFIG_CMD_LOG) || defined(CONFIG_MULTIDRIVE)
 #  define NEED_GLOBALFLAGS2
 #endif
 
@@ -66,6 +66,10 @@ extern uint8_t globalflags2;
                                 /* the CVT. Saved by XW (CONFIG_CVT)           */
 #define CMD_LOG_ON       (1<<1) /* XK+: bus commands go to CMDLOG.TXT, off at  */
                                 /* power-on, not saved (CONFIG_CMD_LOG)        */
+#define MD_NOAUTO        (1<<2) /* XVA-: DRIVES.CFG is not read at power-on    */
+                                /* and card change. Set means off, so an       */
+                                /* EEPROM without it keeps reading the file.   */
+                                /* Saved by XW (CONFIG_MULTIDRIVE)             */
 
 /* Disk image-as-directory mode, defined in fileops.c */
 extern uint8_t image_as_dir;

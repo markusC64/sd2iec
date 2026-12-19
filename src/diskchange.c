@@ -29,6 +29,7 @@
 #include "buffers.h"
 #include "display.h"
 #include "display_lcd.h"
+#include "multidrive.h"
 #include "doscmd.h"
 #include "errormsg.h"
 #include "fatops.h"
@@ -84,7 +85,7 @@ static void confirm_blink(uint8_t type) {
   }
 }
 
-static bool mount_line(void) {
+static bool mount_line_here(void) {
   FRESULT res;
   UINT bytesread;
   uint8_t *buffer_start;
@@ -235,6 +236,31 @@ static bool mount_line(void) {
   set_error(olderror);
 
   return success;
+}
+
+/**
+ * mount_line - mount the image of the current line of the swap list
+ *
+ * The buttons work from the idle loop, where the current device is the
+ * one addressed last. With multiple devices the swap list belongs to
+ * the device of its drive, so that one is selected for the change: its
+ * current partition becomes the drive of the list, it gets the error
+ * message, and only its channels are closed.
+ */
+static bool mount_line(void) {
+#ifdef CONFIG_MULTIDRIVE
+  uint8_t prev = md_cur;
+  bool    ok;
+
+  if (md_active && swappath.part < MD_MAX_SLOTS &&
+      md_slot_dev[swappath.part] != MD_NO_DEVICE)
+    md_select(md_slot_dev[swappath.part]);
+  ok = mount_line_here();
+  md_select(prev);
+  return ok;
+#else
+  return mount_line_here();
+#endif
 }
 
 #ifdef CONFIG_XE5
@@ -392,6 +418,19 @@ void set_changelist(path_t *path, uint8_t *filename) {
   set_changelist_internal(path, filename, 0);
 }
 
+#ifdef CONFIG_MULTIDRIVE
+/**
+ * change_own_list - check if the swap list belongs to the current device
+ *
+ * CD and CP end an automatic swap list, but only on the device whose
+ * drive it is for: another device has nothing to do with it.
+ */
+uint8_t change_own_list(void) {
+  return !md_active || swappath.part >= MD_MAX_SLOTS ||
+         md_slot_dev[swappath.part] == md_cur;
+}
+#endif
+
 void change_disk(void) {
   path_t path;
 
@@ -458,3 +497,20 @@ void change_init(void) {
   memset(&swaplist,0,sizeof(swaplist));
   globalflags &= (uint8_t)~AUTOSWAP_ACTIVE;
 }
+
+#ifdef CONFIG_MULTIDRIVE
+/**
+ * change_forget - drop the swap list of a drive
+ * @part: partition of the drive, MD_NO_SLOT for every drive
+ *
+ * Called when a slot of the pool is freed or the drives are set up
+ * anew: the slot may belong to another device later, and the buttons
+ * would then change its images.
+ */
+void change_forget(uint8_t part) {
+  if (swaplist.obj.fs != NULL && (part == MD_NO_SLOT || part == swappath.part)) {
+    f_close(&swaplist);
+    change_init();
+  }
+}
+#endif

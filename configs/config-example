@@ -256,6 +256,15 @@ CONFIG_XE5=y
 # per drive type (XR1541:name etc.), XR=1581 forces an identity.
 #CONFIG_MD_IDENT=y
 
+# Multiple drives: several bus addresses with drives from DRIVES.CFG or XV
+# Needs a pool of partitions and few FAT volumes, e.g. 8 drives on the
+# first two FAT partitions of the card:
+#CONFIG_MAX_PARTITIONS=9
+#CONFIG_MAX_VOLUMES=2
+#CONFIG_MULTIDRIVE=y
+# XW does not write an address change into DRIVES.CFG
+#CONFIG_MD_NO_ADDR_STORE=y
+
 # disable SD support
 # (the build system assumes that everything uses SD unless you enable this)
 #CONFIG_NO_SD=y

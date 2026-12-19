@@ -50,6 +50,7 @@
 #include "ustring.h"
 #include "wrapops.h"
 #include "fatops.h"
+#include "multidrive.h"
 
 #include "display_lcd.h"
 
@@ -1876,8 +1877,9 @@ uint8_t fat_chdir(path_t *path, cbmdirent_t *dent) {
   if (dent == NULL) {
     DWORD parent;
 
-    /* going up in the root dir is a no-op */
-    if (path->dir.fat == 0)
+    /* going up in the root dir is a no-op, a multi-drive */
+    /* slot cannot leave the directory it is confined to   */
+    if (path->dir.fat == md_root_cluster(path->part))
       return 0;
 
     res = l_parent(partition[path->part].fatfs, path->dir.fat, &parent);
@@ -1891,8 +1893,8 @@ uint8_t fat_chdir(path_t *path, cbmdirent_t *dent) {
   }
 
   if (dent->name[0] == 0) {
-    /* Empty string moves to the root dir */
-    path->dir.fat = 0;
+    /* Empty string moves to the root dir (of the multi-drive slot) */
+    path->dir.fat = md_root_cluster(path->part);
     return 0;
   }
 
@@ -1903,7 +1905,7 @@ uint8_t fat_chdir(path_t *path, cbmdirent_t *dent) {
     /* Changing into a file, could be a mount request */
     if (check_imageext(dent->pvt.fat.realname) != IMG_UNKNOWN) {
       /* D64/M2I mount request */
-      free_multiple_buffers(FMB_USER_CLEAN);
+      free_multiple_buffers(FMB_DEV_USER_CLEAN);
       /* Open image file */
       res = f_open(partition[path->part].fatfs,
                    &partition[path->part].imagehandle,
@@ -2513,7 +2515,7 @@ void fatops_init(uint8_t preserve_path) {
 uint8_t image_unmount(uint8_t part) {
   FRESULT res;
 
-  free_multiple_buffers(FMB_USER_CLEAN);
+  free_multiple_buffers(FMB_DEV_USER_CLEAN);
 
   /* call D64 unmount function to handle BAM refcounting etc. */
   // FIXME: ops entry?
@@ -2560,7 +2562,10 @@ uint8_t image_unmount(uint8_t part) {
  */
 uint8_t image_chdir(path_t *path, cbmdirent_t *dent) {
   if (dent == NULL) {
-    /* Unmount request */
+    /* Unmount request, not for the image a multi-drive slot is */
+    /* confined to: like going up in the root dir, a no-op       */
+    if (md_root_locked(path->part))
+      return 0;
     return image_unmount(path->part);
   }
   return 1;

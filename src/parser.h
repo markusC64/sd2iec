@@ -30,6 +30,10 @@
 #include "ff.h"
 
 /* Number of FAT volumes (partitions on the card) that can be mounted */
+/* Without multi-drive support every partition has its own volume */
+#ifndef CONFIG_MULTIDRIVE
+#  undef  CONFIG_MAX_VOLUMES
+#endif
 #ifndef CONFIG_MAX_VOLUMES
 #  define CONFIG_MAX_VOLUMES CONFIG_MAX_PARTITIONS
 #endif
@@ -38,6 +42,9 @@
 extern FATFS fatvol[CONFIG_MAX_VOLUMES];
 
 extern partition_t partition[CONFIG_MAX_PARTITIONS];
+
+/* FatFs volume of a partition (the multidrive code uses this name) */
+#define part_fatfs(p) (partition[p].fatfs)
 extern uint8_t current_part;
 extern uint8_t max_part;
 
