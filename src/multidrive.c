@@ -47,6 +47,17 @@
    Without a configuration file nothing changes and the legacy single
    drive behaviour is kept.
 
+   With CONFIG_MD_CONTAINERS a line with drive "*" makes a device of all
+   partitions of a container image (D1M, D2M, D4M, RL, with CONFIG_MD_DHD
+   also DHD) at once:
+
+     10:* = //GAMES/COLLECTION.D4M
+
+   The drive numbers are the partition numbers of its table. Such a
+   device takes no other drives, the container is mounted completely
+   or not at all ("!" in front of the address: as far as there are
+   drives).
+
    The XV commands set up drives without the file (XV+, XV-), read it
    on request (XVL, or another file with XVL:name until the next card
    change) and switch reading it at power-on and card change on or off
@@ -82,6 +93,12 @@ uint8_t     md_slot_dev[MD_MAX_SLOTS];
 uint8_t     md_slot_drv[MD_MAX_SLOTS];
 uint32_t    md_slot_root[MD_MAX_SLOTS];
 uint16_t    md_slot_imgroot;
+#ifdef CONFIG_MD_CONTAINERS
+uint8_t     md_slot_owner[CONFIG_MAX_PARTITIONS] =
+              { [0 ... CONFIG_MAX_PARTITIONS - 1] = MD_NO_SLOT };
+md_base_t   md_slot_base[MD_MAX_SLOTS];
+uint16_t    md_slot_size[MD_MAX_SLOTS];
+#endif
 uint8_t     md_slots;
 uint8_t     md_volumes;
 uint8_t     md_device_lost;
@@ -252,6 +269,9 @@ static uint8_t get_device(uint8_t file_address) {
 typedef struct {
   uint8_t  address;
   uint8_t  drive;
+#ifdef CONFIG_MD_CONTAINERS
+  uint8_t  force;        /* "!" in front: as many partitions as fit */
+#endif
   uint8_t  addr_len;     /* number of address digits */
   uint8_t  addr_start;   /* offset of the address    */
   uint8_t  path_start;   /* offset of the path       */
@@ -275,6 +295,14 @@ static uint8_t parse_head(uint8_t *line, md_head_t *h) {
 #define BLANKS() while (line[i] == ' ' || line[i] == '\t') i++
 
   BLANKS();
+#ifdef CONFIG_MD_CONTAINERS
+  h->force = 0;
+  if (line[i] == '!') {
+    h->force = 1;
+    i++;
+    BLANKS();
+  }
+#endif
   h->addr_start = i;
   h->address    = 0;
   while (isdigit(line[i]) && i - h->addr_start < 3)
@@ -288,9 +316,19 @@ static uint8_t parse_head(uint8_t *line, md_head_t *h) {
   if (line[i++] != ':')
     return 0;
   BLANKS();
+#ifdef CONFIG_MD_CONTAINERS
+  if (line[i] == '*') {
+    h->drive = MD_CONTAINER;
+    i++;
+  } else
+#endif
   {
     if (!isdigit(line[i]))
       return 0;
+#ifdef CONFIG_MD_CONTAINERS
+    if (h->force)
+      return 0;               // "!" only for a container
+#endif
     h->drive = line[i++] - '0';
   }
 
@@ -423,6 +461,387 @@ static uint8_t mount_slot(uint8_t *path, uint8_t slot, uint8_t start) {
 }
 
 
+#ifdef CONFIG_MD_CONTAINERS
+/* ------------------------------------------------------------------------- */
+/*  Container images: D1M, D2M, D4M (CMD FD), RL (CMD RAMLink), DHD (CMD HD) */
+/* ------------------------------------------------------------------------- */
+
+/* A container holds the partitions of a CMD drive and a partition table   */
+/* of 32 byte entries, 8 in each 256 byte block: partition 0 is the system  */
+/* partition (type 255), the type is at offset 2, the name at 5, the start  */
+/* at 0x15 (3 bytes) and the size at 0x1e (2 bytes, both high byte first).  */
+#define CE_TYPE          2
+#define CE_NAME          5
+#define CE_START         0x15
+#define CE_SIZE          0x1e
+#define CT_SYSTEM        255
+#define CT_NATIVE        1     /* 2: 1541, 3: 1571, 4: 1581 */
+#define CT_MAX_BLOCKS    32    /* table blocks searched at most */
+
+#ifdef CONFIG_MD_DHD
+/* CMD HD: the system area starts on a 64 KB boundary (0x30000 as far as */
+/* known), its parameter block at 0x500 has this at 0xf0 and at 0xe6/e7  */
+/* the offset of the partition table from the system area, in 256 byte   */
+/* blocks, high byte first.                                              */
+static const PROGMEM uint8_t dhd_sig[] = {
+  'C', 'M', 'D', ' ', 'H', 'D', ' ', ' ',
+  0x8d, 0x03, 0x88, 0x8e, 0x02, 0x88, 0xea, 0x60
+};
+#define DHD_OFS_TABLE    0x5e6
+#define DHD_OFS_SIG      0x5f0
+#endif
+
+/**
+ * container_table - find the partition table of a container file
+ * @fil  : the open file
+ * @name : name of the file
+ * @unit : receives the unit of the table entries in 256 byte blocks
+ * @data : 256 byte work area
+ *
+ * The FD images have their system partition behind 800 KB per density
+ * step, the table 2 KB into it, with 512 byte units. A RAMLink image has
+ * it 2 KB before its end, with 256 byte units. A CMD HD image (DHD) has
+ * a system area found by its signature, 512 byte units. Returns the
+ * offset of the table in 256 byte blocks, 0 if the name has no container
+ * extension or the file cannot hold the table.
+ */
+static uint16_t container_table(FIL *fil, uint8_t *name, uint8_t *unit,
+                                uint8_t *data) {
+  uint8_t  *ext = ustrrchr(name, '.');
+  uint32_t table, fsize = f_size(fil);
+
+#ifndef CONFIG_MD_DHD
+  (void)data;
+#endif
+
+  if (ext == NULL)
+    return 0;
+
+  *unit = 2;
+  if (toupper(ext[1]) == 'D' && toupper(ext[3]) == 'M' && ext[4] == 0 &&
+      (ext[2] == '1' || ext[2] == '2' || ext[2] == '4')) {
+    table = (ext[2] - '0') * 0xc8000UL + 0x800;
+  } else if (toupper(ext[1]) == 'R' && toupper(ext[2]) == 'L' && ext[3] == 0 &&
+             fsize >= 0x4000 && !(fsize & 0xff)) {
+    *unit = 1;
+    table = fsize - 0x800;
+#ifdef CONFIG_MD_DHD
+  } else if (toupper(ext[1]) == 'D' && toupper(ext[2]) == 'H' &&
+             toupper(ext[3]) == 'D' && ext[4] == 0) {
+    /* search the system area in the first 16 MB */
+    UINT n;
+
+    for (table = 0; ; table += 0x10000) {
+      if (table >= 0x1000000UL || table + DHD_OFS_SIG + 16 > fsize ||
+          f_lseek(fil, table + DHD_OFS_TABLE) != FR_OK ||
+          f_read(fil, data, DHD_OFS_SIG + 16 - DHD_OFS_TABLE, &n) != FR_OK ||
+          n != DHD_OFS_SIG + 16 - DHD_OFS_TABLE)
+        return 0;
+      if (!memcmp_P(data + DHD_OFS_SIG - DHD_OFS_TABLE, dhd_sig, sizeof(dhd_sig)))
+        break;
+    }
+    table += ((uint32_t)data[0] << 16) | (data[1] << 8);
+#endif
+  } else {
+    return 0;
+  }
+
+  if (table + 256 > fsize)
+    return 0;
+  return table >> 8;
+}
+
+/**
+ * scan_table - check or mount the partitions of a container
+ * @owner: slot with the open container file in its image handle
+ * @dev  : device the partitions are for, MD_NO_DEVICE to only check
+ * @table: offset of the partition table in 256 byte blocks
+ * @unit : unit of the table entries in 256 byte blocks
+ * @data : 256 byte work area
+ * @force: mount as many partitions as there are drives for ("!")
+ *
+ * Partitions of the types 1541, 1571, 1581 and native become drives,
+ * the others are left out. Every one of them must lie in the file and
+ * have room for its format. Without @dev nothing is changed and the
+ * number of partitions is returned, 0 with the error channel set for
+ * an invalid table. With @dev each partition is mounted on a free slot,
+ * the first one on @owner, and the number of slots used is returned,
+ * 0 if a partition could not be mounted. A partition number above
+ * MD_MAX_PART gives 70,NO CHANNEL, with @force such a partition is
+ * left out, as are those for which no slot is left.
+ */
+static uint8_t scan_table(uint8_t owner, uint8_t dev, uint16_t table,
+                          uint8_t unit, uint8_t *data, uint8_t force) {
+  FIL      *fil   = &partition[owner].imagehandle;
+  uint32_t blocks = f_size(fil) >> 8;
+#ifdef CONFIG_MD_DHD
+  uint32_t start, size;         // in 256 byte blocks, beyond 16 MB
+  uint16_t need;
+#else
+  uint16_t start, size, need;   // in 256 byte blocks
+#endif
+  uint8_t  count = 0, k, i, num, slot = owner;
+  uint8_t  *e;
+  UINT     n;
+  path_t   path;
+  uint8_t  dnp[] = ".DNP";      // tells d64_mount a 3 track DNP from a D41
+
+  for (k = 0; k < CT_MAX_BLOCKS && (uint32_t)table + k < blocks; k++) {
+    if (f_lseek(fil, ((uint32_t)table + k) << 8) != FR_OK ||
+        f_read(fil, data, 256, &n) != FR_OK || n != 256)
+      goto invalid;
+
+    for (i = 0, e = data; i < 8; i++, e += 32) {
+      num = k * 8 + i;
+      if (num == 0) {
+        if (e[CE_TYPE] != CT_SYSTEM)
+          goto invalid;
+        continue;
+      }
+      if (e[CE_TYPE] < CT_NATIVE || e[CE_TYPE] > 4)
+        continue;               // empty, or no drive (CP/M, print buffer, ...)
+      if (num > MD_MAX_PART) {
+        /* no drive number for it (a CMD HD has up to 254 partitions) */
+        if (force)
+          continue;
+        set_error(ERROR_NO_CHANNEL);
+        return 0;
+      }
+
+#ifdef CONFIG_MD_DHD
+      start = (((uint32_t)e[CE_START] << 16) |
+               ((uint16_t)e[CE_START+1] << 8) | e[CE_START+2]) * unit;
+      size  = (((uint16_t)e[CE_SIZE] << 8) | e[CE_SIZE+1]) * (uint32_t)unit;
+#else
+      /* A start beyond 16 MB cannot be in md_slot_base. A size beyond */
+      /* is limited to 16 MB, no format uses more.                      */
+      if (e[CE_START])
+        goto invalid;
+      start = ((uint16_t)e[CE_START+1] << 8) | e[CE_START+2];
+      size  = ((uint16_t)e[CE_SIZE] << 8) | e[CE_SIZE+1];
+      if (unit == 2) {
+        if (start & 0x8000)
+          goto invalid;
+        start <<= 1;
+        size = (size & 0x8000) ? 0xffff : size << 1;
+      }
+#endif
+
+      /* the part of the partition its format uses */
+      switch (e[CE_TYPE]) {
+      case 2:  need =  683; break;
+      case 3:  need = 1366; break;
+      case 4:  need = 3200; break;
+      default:                  // native: whole tracks of 64 KB
+        need = size > 255 * 256U ? 255 * 256U : size & ~0xffU;
+        if (need == 0)
+          goto invalid;
+        break;
+      }
+      if (need > size || (uint32_t)start + need > blocks)
+        goto invalid;
+
+      if (dev == MD_NO_DEVICE) {
+        count++;
+        continue;
+      }
+
+      /* mount it on the next free slot, the first one on the owner; */
+      /* a slot in a container always has its device                  */
+      if (count) {
+        for (slot = 0; slot < MD_MAX_SLOTS &&
+                       md_slot_dev[slot] != MD_NO_DEVICE; slot++) ;
+        if (slot == MD_MAX_SLOTS)
+          return count;         // "!": no drive left for the others
+      }
+      partition[slot].fop             = &fatops;
+      partition[slot].fatfs           = partition[owner].fatfs;
+      partition[slot].current_dir.fat = md_slot_root[owner];
+      md_slot_owner[slot] = owner;
+      md_slot_base[slot]  = start;
+      md_slot_size[slot]  = need;
+      path.part = slot;
+      path.dir  = partition[slot].current_dir;
+      if (d64_mount(&path, dnp)) {
+        md_slot_owner[slot] = MD_NO_SLOT;
+        return 0;
+      }
+      partition[slot].fop         = &d64ops;
+      partition[slot].current_dir = path.dir;
+      md_slot_root[slot] = md_slot_root[owner];
+      md_slot_imgroot   |= 1U << slot;
+      md_slot_dev[slot]  = dev;
+      md_slot_drv[slot]  = num;
+      count++;
+    }
+
+    if (data[0] == 0)
+      break;                    // no link to a further table block
+  }
+
+  if (count)
+    return count;
+
+ invalid:
+  set_error(ERROR_IMAGE_INVALID);
+  return 0;
+}
+
+/**
+ * mount_container - set up all partitions of a container image
+ * @path : path of the container file like for mount_slot, modified
+ * @dev  : device the partitions are for
+ * @owner: free slot for the first partition, which holds the file
+ * @start: like for mount_slot
+ * @force: "!": mount the partitions there are drives for, not all
+ *
+ * Returns the number of slots used, 0 with the error channel set if
+ * the container could not be mounted completely (70,NO CHANNEL if not
+ * all partitions can become drives and @force is not set). Then
+ * nothing changed. md_active must be 0, like for mount_slot.
+ */
+static uint8_t mount_container(uint8_t *path, uint8_t dev, uint8_t owner,
+                               uint8_t start, uint8_t force) {
+  uint8_t     *name, *p, saved = 0, unit = 0, count, nfree, i, err;
+  uint16_t    table = 0;
+  buffer_t    *buf;
+  cbmdirent_t *dent;
+  path_t      dir;
+  FRESULT     res;
+  FIL         *fil = &partition[owner].imagehandle;
+
+  /* the directory part goes to mount_slot, the name is the file */
+  strip_trailing(path);
+  name = path;
+  for (p = path; *p; p++)
+    if (*p == '/' || *p == ':')
+      name = p + 1;
+  if (!*name) {
+    set_error(ERROR_SYNTAX_NONAME);
+    return 0;
+  }
+  if (name == path || name[-1] == ':') {
+    if (name != path)
+      name[-1] = 0;             // "2:NAME": partition 2, ":NAME": start dir
+    p = (name == path) ? name + ustrlen(name) : path;
+  } else {
+    saved   = *name;            // "...DIR/NAME": keep the slash
+    *name   = 0;
+    p       = path;
+  }
+  i = mount_slot(p, owner, start);
+  if (saved)
+    *name = saved;
+  if (!i)
+    return 0;
+  if (partition[owner].fop != &fatops) {
+    image_unmount(owner);       // a directory part inside an image
+    set_error(ERROR_FILE_TYPE_MISMATCH);
+    return 0;
+  }
+  if (start == MD_NO_SLOT)
+    asc2pet(name);
+
+  buf = alloc_system_buffer();
+  if (!buf)
+    return 0;
+  dent = (cbmdirent_t *)buf->data;
+  count = 0;
+
+  /* find and open the file */
+  dir.part = owner;
+  dir.dir  = partition[owner].current_dir;
+  if (first_match(&dir, name, FLAG_HIDDEN, dent))
+    goto done;
+  if ((dent->typeflags & TYPE_MASK) == TYPE_DIR) {
+    set_error(ERROR_FILE_TYPE_MISMATCH);
+    goto done;
+  }
+  part_fatfs(owner)->cdir = dir.dir.fat;
+  res = f_open(part_fatfs(owner), fil, dent->pvt.fat.realname,
+               FA_OPEN_EXISTING | FA_READ | FA_WRITE);
+  if (res == FR_DENIED || res == FR_WRITE_PROTECTED)
+    res = f_open(part_fatfs(owner), fil, dent->pvt.fat.realname,
+                 FA_OPEN_EXISTING | FA_READ);
+  if (res != FR_OK) {
+    parse_error(res, 1);
+    goto done;
+  }
+  table = container_table(fil, dent->pvt.fat.realname, &unit, buf->data);
+  if (table == 0) {
+    set_error(ERROR_FILE_TYPE_MISMATCH);
+    goto close;
+  }
+
+  /* check everything first, the partitions must all fit */
+  count = scan_table(owner, MD_NO_DEVICE, table, unit, buf->data, force);
+  if (count == 0)
+    goto close;
+  for (i = 0, nfree = 0; i < MD_MAX_SLOTS; i++)
+    if (md_slot_dev[i] == MD_NO_DEVICE)
+      nfree++;
+  if (count > nfree && !force) {
+    count = 0;
+    set_error(ERROR_NO_CHANNEL);
+    goto close;
+  }
+
+  count = scan_table(owner, dev, table, unit, buf->data, force);
+  if (count) {
+    md_dev[dev].table = table;
+    set_error(ERROR_OK);
+    goto done;
+  }
+
+  /* undo: a partition could not be mounted */
+  err = current_error;
+  for (i = 0; i < MD_MAX_SLOTS; i++)
+    if (md_slot_owner[i] == owner)
+      md_slot_dev[i] = MD_NO_DEVICE;
+  if (partition[owner].fop != &fatops) {
+    image_unmount(owner);       // closes the file too
+    set_error(err);
+    goto done;
+  }
+  md_slot_owner[owner] = MD_NO_SLOT;
+  set_error(err);
+
+ close:
+  f_close(fil);
+ done:
+  free_buffer(buf);
+  return count;
+}
+
+/**
+ * md_table_name - read a partition name from the table of a container
+ * @part: a partition of the container
+ * @num : partition number, 0 for the system partition
+ * @name: receives the name, CBM_NAME_LENGTH+1 bytes
+ *
+ * The name is 0-terminated, without its padding. Returns 0 if
+ * successful, otherwise the error channel is set.
+ */
+uint8_t md_table_name(uint8_t part, uint8_t num, uint8_t *name) {
+  FIL     *fil = &partition[md_slot_owner[part]].imagehandle;
+  FRESULT res;
+  UINT    n;
+  uint8_t i;
+
+  res = f_lseek(fil, ((uint32_t)md_dev[md_slot_dev[part]].table << 8) +
+                     num * 32 + CE_NAME);
+  if (res == FR_OK)
+    res = f_read(fil, name, CBM_NAME_LENGTH, &n);
+  if (res != FR_OK) {
+    parse_error(res, 1);
+    return 1;
+  }
+  name[CBM_NAME_LENGTH] = 0;
+  for (i = CBM_NAME_LENGTH; i-- && (name[i] == 0xa0 || name[i] == ' '); )
+    name[i] = 0;
+  return 0;
+}
+#endif
 
 /**
  * apply_line - parse one line of the configuration file
@@ -444,6 +863,16 @@ static uint8_t apply_line(uint8_t *line, uint8_t slot) {
   dev = find_device(file_key(h.address));
   if (dev != MD_NO_DEVICE && md_is_lp(dev))
     return 0;
+#ifdef CONFIG_MD_CONTAINERS
+  /* a container device has its partitions and nothing else */
+  if (dev != MD_NO_DEVICE && h.drive == MD_CONTAINER) {
+    if (md_dev[dev].dual || first_drive(dev) != MD_NO_SLOT)
+      return 0;
+    return mount_container(line + h.path_start, dev, slot, MD_NO_SLOT, h.force);
+  }
+  if (dev != MD_NO_DEVICE && md_dev[dev].table)
+    return 0;
+#endif
   if (dev == MD_NO_DEVICE || (md_dev[dev].dual && h.drive > 1) ||
       find_slot(dev, h.drive) != MD_NO_SLOT)
     return 0;
@@ -546,7 +975,11 @@ uint8_t md_edit_load(md_edit_t *tab, uint8_t max, uint8_t *exists) {
     tab[count].address      = h.address;
     tab[count].file_drive   = h.drive;
     tab[count].drive        = h.drive;
+#ifdef CONFIG_MD_CONTAINERS
+    tab[count].flags        = h.force ? MDE_FORCE : 0;
+#else
     tab[count].flags        = 0;
+#endif
     count++;
   }
 
@@ -592,8 +1025,18 @@ static FRESULT put_line(FIL *out, md_edit_t *e, uint8_t crlf) {
   uint8_t mid[5] = { ':', '0', ' ', '=', ' ' };
   FRESULT res;
 
+#ifdef CONFIG_MD_CONTAINERS
+  if (e->drive == MD_CONTAINER)
+    mid[1] = '*';
+  else
+#endif
     mid[1] += e->drive;
   res = FR_OK;
+#ifdef CONFIG_MD_CONTAINERS
+  if (e->flags & MDE_FORCE)
+    res = put(out, "!", 1);
+  if (res == FR_OK)
+#endif
     res = put_address(out, e->address);
   if (res == FR_OK)
     res = put(out, mid, sizeof(mid));
@@ -827,6 +1270,9 @@ static void md_reset(void) {
   md_slot_imgroot = 0;
   memset(md_dev, 0, sizeof(md_dev));
   memset(md_slot_dev, MD_NO_DEVICE, sizeof(md_slot_dev));
+#ifdef CONFIG_MD_CONTAINERS
+  memset(md_slot_owner, MD_NO_SLOT, sizeof(md_slot_owner));
+#endif
 }
 
 /* The slot a device starts with: drive 0 of a CBM DOS 2 drive (which  */
@@ -1152,6 +1598,12 @@ static void xv_add(uint8_t *line) {
   dev  = md_find(addr);
   if (dev != MD_NO_DEVICE && md_is_lp(dev))
     goto syntax;
+#ifdef CONFIG_MD_CONTAINERS
+  /* a container makes a new device, which takes no other drives */
+  if (dev != MD_NO_DEVICE &&
+      (h.drive == MD_CONTAINER || md_dev[dev].table))
+    goto syntax;
+#endif
   if (dev != MD_NO_DEVICE) {
     if (was_single || dev == md_implicit ||
         find_slot(dev, h.drive) != MD_NO_SLOT)
@@ -1179,6 +1631,11 @@ static void xv_add(uint8_t *line) {
     goto nochannel;
 
   md_active = 0;
+#ifdef CONFIG_MD_CONTAINERS
+  if (h.drive == MD_CONTAINER)
+    ok = mount_container(line + h.path_start, newdev, slot, current_part, h.force);
+  else
+#endif
     ok = mount_slot(line + h.path_start, slot, current_part);
   md_active = 1;
   if (!ok)
@@ -1195,6 +1652,16 @@ static void xv_add(uint8_t *line) {
     md_dev[dev].dual = 1;
     set_cur(dev, slot);
   }
+#ifdef CONFIG_MD_CONTAINERS
+  if (h.drive == MD_CONTAINER) {
+    /* the partitions have their slots already, the first one is current */
+    for (i = 0; i < MD_MAX_SLOTS; i++)
+      if (md_slot_dev[i] != MD_NO_DEVICE && i >= md_slots)
+        md_slots = i + 1;
+    set_error(ERROR_OK);
+    return;
+  }
+#endif
   md_slot_dev[slot] = dev;
   md_slot_drv[slot] = h.drive;
   if (slot >= md_slots)
@@ -1238,6 +1705,10 @@ static void xv_delete(uint8_t addr, uint8_t drive) {
     /* a container device has all partitions of the container  */
     if (!md_active || dev == md_implicit)
       goto syntax;
+#ifdef CONFIG_MD_CONTAINERS
+    if (md_dev[dev].table)
+      goto syntax;
+#endif
     slot = find_slot(dev, drive);
     if (slot == MD_NO_SLOT)
       goto syntax;

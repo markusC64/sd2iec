@@ -95,6 +95,10 @@ static bool mount_line_here(void) {
   bool is_comment = false;
   uint8_t olderror;
 
+  /* a partition of a container image cannot be swapped */
+  if (md_in_container(swappath.part))
+    return false;
+
   /* allocate work area */
   buffer_t* readbuf = alloc_buffer();
 

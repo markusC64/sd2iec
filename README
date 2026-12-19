@@ -662,7 +662,14 @@ Supported commands:
              directory nor a disk image, 70,NO CHANNEL if no drive or
              device is free, otherwise the error of the path (e.g.
              62,FILE NOT FOUND) if it does not exist.
-    XV-a:d   Delete drive d of device a.
+    XV+a:*=path Set up a new device a with all partitions of a container
+             image (D1M, D2M, D4M, RL, DHD), only with CONFIG_MD_CONTAINERS
+             (see "Container images" below). 30,SYNTAX ERROR if device a
+             exists, 79,IMAGE INVALID for an invalid partition table,
+             70,NO CHANNEL if not all partitions can become drives.
+    XV+!a:*=path The same, but with the partitions there are drives for,
+             the others are left out.
+    XV-a:d   Delete drive d of device a. Not for a container device.
     XV-a     Delete device a.
     XV-      Delete all devices, sd2iec is a single drive again.
     XVL      Read DRIVES.CFG now, also with XVA-. All files are closed
@@ -1010,7 +1017,9 @@ Rules:
   stored in the EEPROM, changed with U0> and saved with XW. So a single
   device with several drives keeps its address. If the own address is
   also written as number, those lines belong to the same device.
-- The drive is 0 to 9, see "Drive semantics" above. At most 8 devices.
+- The drive is 0 to 9, see "Drive semantics" above, or "*" for all
+  partitions of a container image (see "Container images" below). At
+  most 8 devices.
 - The path is written like the argument of the CD command (CMD
   syntax): "//" starts at the root directory, every other path is
   relative, e.g. "/GAMES/", "GAMES.D64" or ":GAMES.D64", and an empty
@@ -1070,6 +1079,53 @@ image, like switching off a real drive. A device may delete itself, then
 it is gone like a drive that was switched off. When no device is left,
 sd2iec is a single drive again, like after a card change, with 00,OK in
 the error channel. XV- deletes all devices at once.
+
+Container images
+----------------
+With CONFIG_MD_CONTAINERS=y (in addition to CONFIG_MULTIDRIVE=y; none
+of the configs/config-* files enables it) a device can be a CMD drive
+with all partitions of a container image: D1M, D2M and D4M images of a
+CMD FD-2000/FD-4000, RL images of a CMD RAMLink (tech preview, see
+below) and DHD images of a CMD HD (see below). The drive is "*":
+
+  10:* = //GAMES/COLLECTION.D4M
+
+or XV+10:*=//GAMES/COLLECTION.D4M. Each partition of the types 1541,
+1571, 1581 and native in the partition table of the image becomes a
+drive, the drive number is its partition number. The first partition is
+current at the start, CP selects the others as usual. Partitions of
+other types (CP/M, print buffer, ...) are left out. $=P lists the
+partitions with their names from the table, and the system partition.
+
+- The container is mounted completely or not at all: if a partition is
+  invalid, the device is not set up. If not all partitions can become
+  drives, because the pool of drives is too small or a partition number
+  is above 31, the device is not set up either (70,NO CHANNEL), unless
+  the line has a "!" in front of the address:
+
+    !10:* = //HD.DHD        XV+!10:*=//HD.DHD
+
+  Then the partitions are mounted in the order of the table as long as
+  there are drives, and the others are left out. Each partition takes a
+  drive of the pool, so the pool should be large enough, e.g.
+  CONFIG_MAX_PARTITIONS=20 (at most 16 drives). XW keeps the "!".
+- Such a device has nothing but the partitions of its container: a "*"
+  line for an address that already has drives (or the other way round)
+  is ignored, XV+ and XV-a:d give 30,SYNTAX ERROR. XV-a deletes it.
+- A partition behaves like a disk image of its type and size and cannot
+  grow beyond its end. N: formats it within its size. It cannot be left
+  with CD<left arrow>, and the disk swap list does not work on it.
+- The partition table itself cannot be changed: no creating, deleting
+  or renaming of partitions.
+- CMD HD images (DHD) need CONFIG_MD_DHD=y in addition (not in the
+  configs either). The system area is found by its signature on a 64 KB
+  boundary (0x30000 in all images known), the partition table through
+  its parameter block. Partitions may lie anywhere in the file, also
+  beyond 16 MB (this costs 2 bytes of RAM per drive of the pool). A CMD
+  HD can have up to 254 partitions, those numbered above 31 can only be
+  left out with "!", see above.
+- RL is a tech preview: only images of the plain RAMLink layout are
+  recognized, the larger RLXL type is not supported at all.
 
 Changing addresses
 ------------------

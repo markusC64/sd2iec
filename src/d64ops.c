@@ -286,7 +286,7 @@ static uint32_t header_version_offset(uint8_t part) {
  */
 static uint8_t d64_locked(uint8_t part) {
   if ((partition[part].imagetype & D64_IS_READONLY) ||
-      !(partition[part].imagehandle.flag & FA_WRITE)) {
+      !(image_fil(part)->flag & FA_WRITE)) {
     set_error(ERROR_WRITE_PROTECT);
     return 1;
   }
@@ -1423,7 +1423,7 @@ static uint8_t errorcache_commit(void) {
 uint8_t d64_mount(path_t *path, uint8_t *name) {
   uint8_t imagetype;
   uint8_t part = path->part;
-  uint32_t fsize = f_size(&partition[part].imagehandle);
+  uint32_t fsize = image_size(part);
 
   switch (fsize) {
   case D71_SIZE:
@@ -2631,7 +2631,7 @@ void d64_validate(uint8_t part, uint8_t flags) {
   uint8_t  border = 0;
   struct d64dh dh;
 
-  if (!(partition[part].imagehandle.flag & FA_WRITE) ||
+  if (!(image_fil(part)->flag & FA_WRITE) ||
       (partition[part].imagetype & D64_IS_READONLY)) {
     set_error(ERROR_WRITE_PROTECT);
     return;

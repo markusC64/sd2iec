@@ -35,8 +35,21 @@
 #define MD_MAX_DEVICES   8
 #define MD_MAX_DRIVE     9     /* highest drive number in the file     */
 
-/* highest drive number in the partition directory */
-#define MD_MAX_PART      MD_MAX_DRIVE
+/* Drive "*" in a line: all partitions of a container image (D1M, D2M, */
+/* D4M, RL, DHD), drive numbers are the partition numbers of its table. */
+
+#ifdef CONFIG_MD_CONTAINERS
+#  ifndef CONFIG_MULTIDRIVE
+#    error CONFIG_MD_CONTAINERS needs CONFIG_MULTIDRIVE
+#  endif
+#  define MD_CONTAINER   0xfe  /* drive number of a "*" line           */
+#  define MD_MAX_PART    31    /* highest partition number of a container */
+#else
+#  ifdef CONFIG_MD_DHD
+#    error CONFIG_MD_DHD needs CONFIG_MD_CONTAINERS
+#  endif
+#  define MD_MAX_PART    MD_MAX_DRIVE
+#endif
 
 #define MD_IDENT_LINE    0xfd  /* drive number of an "XR" line          */
 
@@ -77,6 +90,10 @@ typedef struct {
   uint8_t err_code;           /* saved error channel state while the */
   uint8_t err_track;          /*   device is not addressed            */
   uint8_t err_sector;
+#ifdef CONFIG_MD_CONTAINERS
+  uint16_t table;             /* partition table of a container device */
+                              /*   in 256 byte blocks, 0 = none         */
+#endif
 } md_device_t;
 
 #ifdef CONFIG_MULTIDRIVE
@@ -87,6 +104,19 @@ extern uint8_t     md_slot_dev[MD_MAX_SLOTS]; /* device of each slot or NO_DEVIC
 extern uint8_t     md_slot_drv[MD_MAX_SLOTS]; /* drive number of each slot   */
 extern uint32_t    md_slot_root[MD_MAX_SLOTS]; /* root directory cluster of each slot */
 extern uint16_t    md_slot_imgroot; /* bit mask: the root of the slot is an image */
+#ifdef CONFIG_MD_CONTAINERS
+/* A partition of a container image: the file is open in the image  */
+/* handle of the owner slot (the one of the first partition), the    */
+/* partition is a part of it. In 256 byte blocks.                    */
+extern uint8_t     md_slot_owner[CONFIG_MAX_PARTITIONS]; /* MD_NO_SLOT: none */
+#ifdef CONFIG_MD_DHD
+typedef uint32_t md_base_t;     /* DHD: partitions beyond 16 MB */
+#else
+typedef uint16_t md_base_t;
+#endif
+extern md_base_t   md_slot_base[MD_MAX_SLOTS];  /* start of the partition  */
+extern uint16_t    md_slot_size[MD_MAX_SLOTS];  /* size of the partition   */
+#endif
 extern uint8_t     md_slots;        /* number of slots in use (partition 0..) */
 extern uint8_t     md_volumes;      /* number of FAT volumes on the card     */
 extern uint8_t     md_cur;          /* index of the currently addressed device */
@@ -250,9 +280,23 @@ static inline uint8_t md_root_locked(uint8_t part) {
   return md_active && part < md_slots && (md_slot_imgroot & (1U << part));
 }
 
+#ifdef CONFIG_MD_CONTAINERS
+/* Non-zero if a partition is a partition of a container image. Also */
+/* valid while md_active is 0, the owners are cleared by md_reset.   */
+/* md_slot_owner covers all partitions, so there is no range check.  */
+static inline uint8_t md_in_container(uint8_t part) {
+  return md_slot_owner[part] != MD_NO_SLOT;
+}
+
+/* Read the name of partition num from the table of the container  */
+/* that partition part belongs to, 0-terminated without the padding. */
+/* Returns 0 if successful, otherwise the error channel is set.      */
+uint8_t md_table_name(uint8_t part, uint8_t num, uint8_t *name);
+#else
 #  define md_in_container(p) 0
+#endif
 #  define md_ctr_virtual(p)  0
-#  define md_ctr_drive(p)    0
+#  define md_ctr_drive(p)    md_in_container(p)
 #  define md_ctr_enterable(n) 0
 
 /* Non-zero if a partition index is visible for the current device.  */

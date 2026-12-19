@@ -264,6 +264,10 @@ CONFIG_XE5=y
 #CONFIG_MULTIDRIVE=y
 # XW does not write an address change into DRIVES.CFG
 #CONFIG_MD_NO_ADDR_STORE=y
+# Container images (D1M, D2M, D4M, RL) as devices, "10:* = //NAME.D4M"
+#CONFIG_MD_CONTAINERS=y
+# CMD HD images (DHD) as containers too, needs CONFIG_MD_CONTAINERS
+#CONFIG_MD_DHD=y
 
 # disable SD support
 # (the build system assumes that everything uses SD unless you enable this)
