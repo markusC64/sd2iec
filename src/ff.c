@@ -2623,6 +2623,8 @@ FRESULT f_rename_internal (
   FRESULT res;
   DIR dj;
   DWORD __attribute__((unused)) sect_old;
+  DWORD sect_new;
+  WORD ofs_new;
   BYTE *dir_old, *dir_new, direntry[32-11];
   UCHAR fn[8+3+1];
 #if _USE_DRIVE_PREFIX != 0
@@ -2630,7 +2632,7 @@ FRESULT f_rename_internal (
 #endif
 #if _USE_LFN != 0
   UINT len_old, len_new;
-  DIR fileobj;
+  DIR fileobj, fileobj_old;
   const UCHAR* spath;
 #endif
 
@@ -2648,6 +2650,9 @@ FRESULT f_rename_internal (
   if (!dir_old) return FR_NO_FILE;
   sect_old = FSBUF.sect;                               /* Save the object information */
   memcpy(direntry, &dir_old[DIR_Attr], 32-11);
+#if _USE_LFN != 0
+  fileobj_old = fileobj;                               /* Tracing the new path clobbers it */
+#endif
 
 #if _USE_LFN != 0
   res = trace_path(&dj, fn, path_new, &dir_new, &fileobj, &spath, &len_new);
@@ -2674,25 +2679,37 @@ FRESULT f_rename_internal (
   memcpy(&dir_new[DIR_Name], fn, 8+3);
   dir_new[DIR_NTres] = fn[11];
   FSBUF.dirty = TRUE;
+  sect_new = FSBUF.sect;                               /* To take it back on an error */
+  ofs_new = dir_new - FSBUF.data;
 
 #if _USE_LFN != 0
-  /* Trace it again, fileobj was clobbered while tracing the new path */
-  res = trace_path(&dj, fn, path_old, &dir_old, &fileobj, &spath, &len_old);
+  /* The old entries did not move: the new ones went into free slots.   */
+  /* Tracing the old path again would ignore a read error and mark      */
+  /* whatever it was left pointing to.                                  */
   len_old=(len_old+25)/13;
   while(len_old--) {
-    if (!move_fs_window(fs, fileobj.sect)) return FR_RW_ERROR;    /* Mark the directory entry 'deleted' */
-    dir_old = &FSBUF.data[(fileobj.index & ((SS(fs) - 1) >> 5)) * 32];
+    if (!move_fs_window(fs, fileobj_old.sect)) goto undo; /* Mark the directory entry 'deleted' */
+    dir_old = &FSBUF.data[(fileobj_old.index & ((SS(fs) - 1) >> 5)) * 32];
     dir_old[DIR_Name] = 0xE5;
     FSBUF.dirty = TRUE;
-    if (!next_dir_entry(&fileobj))                     /* Next directory pointer */
-      return FR_RW_ERROR;
+    if (len_old && !next_dir_entry(&fileobj_old))      /* Next directory pointer */
+      goto undo;
   }
 #else
-  if (!move_fs_window(fs, sect_old)) return FR_RW_ERROR;          /* Remove old entry */
+  if (!move_fs_window(fs, sect_old)) goto undo;                   /* Remove old entry */
   dir_old[DIR_Name] = 0xE5;
 #endif
 
   return sync(fs);
+
+undo: /* The old entry stays: take the new one back, or both names */
+      /* would share the cluster chain.                             */
+  if (move_fs_window(fs, sect_new)) {
+    FSBUF.data[ofs_new + DIR_Name] = 0xE5;
+    FSBUF.dirty = TRUE;
+    sync(fs);
+  }
+  return FR_RW_ERROR;
 }
 
 FRESULT f_rename (
