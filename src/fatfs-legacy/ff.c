@@ -709,8 +709,13 @@ FRESULT trace_path (     /* FR_OK(0): successful, !=0: error code */
       }
 #endif
       dptr = &FSBUF.data[(dj->index & ((SS(fs) - 1) / 32)) * 32];  /* Pointer to the directory entry */
-      if (dptr[DIR_Name] == 0)            /* Has it reached to end of dir? */
+      if (dptr[DIR_Name] == 0) {          /* Has it reached to end of dir? */
+#if _USE_LFN != 0
+        if (!lfn)                         /* LFN entries just before the end */
+          *len = 0;                       /* belong to no file */
+#endif
         return !ds ? FR_NO_FILE : FR_NO_PATH;
+      }
 #if _USE_LFN != 0
       if (dptr[DIR_Name] != 0xE5) {            /* Matched? */
         if((dptr[DIR_Attr] & AM_LFN) == AM_LFN) {
