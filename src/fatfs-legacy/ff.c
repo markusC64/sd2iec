@@ -1752,7 +1752,10 @@ FRESULT f_write (
   return FR_OK;
 
 fw_error: /* Abort this file due to an unrecoverable error */
-  fp->flag |= FA__ERROR;
+  /* The data up to fptr is written or in the buffer, and its clusters are */
+  /* in the chain: keep the size in step, f_close stores it.               */
+  if (fp->fptr > fp->fsize) fp->fsize = fp->fptr;
+  fp->flag |= FA__WRITTEN | FA__ERROR;
   return FR_RW_ERROR;
 }
 
