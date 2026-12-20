@@ -729,7 +729,8 @@ FRESULT trace_path (     /* FR_OK(0): successful, !=0: error code */
                 j--;
                 break;
               }
-              b=(*spath)[i++];
+              b = (i < *len) ? (*spath)[i] : 0;  /* Not past the end of the name */
+              i++;
               if (b >= 'a' && b <= 'z') {          /* Convert to upper case */
                 b -= 0x20;
               }
