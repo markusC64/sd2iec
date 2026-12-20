@@ -1642,7 +1642,8 @@ FRESULT f_write (
   if (res != FR_OK) return res;
   if (fp->flag & FA__ERROR) return FR_RW_ERROR;   /* Check error flag */
   if (!(fp->flag & FA_WRITE)) return FR_DENIED;   /* Check access mode */
-  if (fp->fsize + btw < fp->fsize) return FR_OK;  /* File size cannot reach 4GB */
+  if ((DWORD)(fp->fptr + btw) < fp->fptr)        /* File size cannot reach 4GB: */
+    btw = (UINT)(0xFFFFFFFF - fp->fptr);          /* write what still fits */
 
   for ( ;  btw;                                   /* Repeat until all data transferred */
     wbuff += wcnt, fp->fptr += wcnt, *bw += wcnt, btw -= wcnt) {
