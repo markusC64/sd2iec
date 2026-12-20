@@ -414,6 +414,10 @@ DWORD clust2sect (      /* !=0: sector number, 0: failed - invalid cluster# */
 /* Move directory pointer to next                                        */
 /*-----------------------------------------------------------------------*/
 
+/* Set by next_dir_entry when it returns FALSE because the next cluster of */
+/* the directory could not be read, not because the directory ended.      */
+static BYTE dir_err;
+
 static
 BOOL next_dir_entry (   /* TRUE: successful, FALSE: could not move next */
   DIR *dj               /* Pointer to directory object */
@@ -423,6 +427,7 @@ BOOL next_dir_entry (   /* TRUE: successful, FALSE: could not move next */
   WORD idx;
 
 
+  dir_err = 0;
   idx = dj->index + 1;
   if ((idx & ((SS(dj->fs) - 1) / 32)) == 0) {        /* Table sector changed? */
     dj->sect++;                                      /* Next sector */
@@ -431,6 +436,10 @@ BOOL next_dir_entry (   /* TRUE: successful, FALSE: could not move next */
     } else {                                         /* In dynamic table */
       if (((idx / (SS(dj->fs) / 32)) & (dj->fs->csize - 1)) == 0) {  /* Cluster changed? */
         clust = get_cluster(dj->fs, dj->clust);      /* Get next cluster */
+        if (clust == 1) {                            /* Read error: the end is unknown */
+          dir_err = 1;
+          return FALSE;
+        }
         if (clust < 2 || clust >= dj->fs->n_fatent) /* Reached to end of table */
           return FALSE;
         dj->clust = clust;                           /* Initialize for new cluster */
@@ -769,6 +778,7 @@ FRESULT trace_path (     /* FR_OK(0): successful, !=0: error code */
       }
 #endif
       if (!next_dir_entry(dj)) {                  /* Next directory pointer */
+        if (dir_err) return FR_RW_ERROR;          /* Not the end, a read error */
 #if _USE_LFN != 0
         if (!lfn)
           *len = 0;
@@ -850,6 +860,9 @@ FRESULT reserve_direntry (  /* FR_OK: successful, FR_DENIED: no free entry, FR_R
 #endif
     }
   } while (next_dir_entry(dj));                 /* Next directory pointer */
+  /* Not the end but a read error: stretching the table here would put */
+  /* a new, empty cluster in place of the rest of the directory.        */
+  if (dir_err) return FR_RW_ERROR;
   /* Reached to end of the directory table */
   /* Abort when it is a static table or could not stretch dynamic table */
   if (clust == 0 || !(clust = create_chain(fs, dj->clust))) return FR_DENIED;
@@ -1339,6 +1352,7 @@ FRESULT chk_filename( /* FR_EXIST means name is taken. */
               && !memcmp(&dptr[DIR_Name], fn, 8+3) )  /* start over. */
       return FR_EXIST;
   } while (next_dir_entry(dj));       /* Next directory pointer */
+  if (dir_err) return FR_RW_ERROR;    /* The rest may hold the name */
   /* Reached to end of the directory table */
   return FR_OK;
 }
@@ -2092,7 +2106,10 @@ FRESULT f_readdir (
     if (c != 0xE5 && ((dir[DIR_Attr] & AM_LFN) != AM_LFN))        /* Is it a valid entry? */
       get_fileinfo(finfo, dir);
 #endif
-    if (!next_dir_entry(dj)) dj->sect = 0;                /* Next entry */
+    if (!next_dir_entry(dj)) {                            /* Next entry */
+      if (dir_err) return FR_RW_ERROR;
+      dj->sect = 0;
+    }
     if (finfo->fname[0]) break;       /* Found valid entry */
   }
 
@@ -2353,6 +2370,7 @@ FRESULT f_unlink (
       if (sdir[DIR_Name] != 0xE5 && !(sdir[DIR_Attr] & AM_VOL))
         return FR_DIR_NOT_EMPTY;                /* The directory is not empty */
     } while (next_dir_entry(&dj));
+    if (dir_err) return FR_RW_ERROR;            /* Emptiness unknown */
   }
 
 #if _USE_LFN != 0
