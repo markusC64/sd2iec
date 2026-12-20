@@ -1375,6 +1375,7 @@ FRESULT add_direntry(
   WORD index;
   BYTE entries,i,j,k;
   BYTE chk;
+  FRESULT res;
 
   entries=i=(len+12)/13;
 
@@ -1385,7 +1386,10 @@ FRESULT add_direntry(
   sect  = dj->sect;
   create_short_name(spath,len,fn);
   for(;;) {
-    if(!chk_filename(dj,fn)) break;
+    res = chk_filename(dj,fn);
+    if (res == FR_OK) break;
+    if (res != FR_EXIST) return res;  /* A read error, not a taken name: */
+                                      /* do not try the next of 10^6    */
     if(!fix_short_name(fn))
       return FR_EXIST;
   }
