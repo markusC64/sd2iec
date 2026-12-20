@@ -1837,8 +1837,9 @@ FRESULT f_lseek (
   /* Move file R/W pointer if needed */
   if (ofs) {
     csize = (DWORD)fs->csize * SS(fs);        /* Cluster size in unit of byte */
-    if(ofs/csize == (fp->fptr-1)/csize) {
+    if(fp->fptr && ofs/csize == (fp->fptr-1)/csize) {
       /* Source and Target are in the same cluster.  Just reset sector fields */
+      /* (not from position 0: fptr-1 would wrap and match the last cluster) */
       fp->fptr = ofs;
       ofs-=(((DWORD)(ofs/csize))*csize); /* subtract off up to current cluster */
     } else {
