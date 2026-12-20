@@ -273,6 +273,9 @@ CONFIG_XE5=y
 # D<dst>=<src>: copy the disk image of one drive onto another of the same
 # type and size (the duplicate command of the CBM dual drives)
 #CONFIG_CMD_DUPLICATE=y
+# Use the FatFs of sd2iec before R0.16 (src/fatfs-legacy): about 2.4 KB
+# less flash and 180-320 bytes more free RAM, for the ATmega644P
+#CONFIG_FATFS_LEGACY=y
 
 # disable SD support
 # (the build system assumes that everything uses SD unless you enable this)

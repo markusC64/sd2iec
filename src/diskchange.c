@@ -385,7 +385,7 @@ static void set_changelist_internal(path_t *path, uint8_t *filename, uint8_t at_
   globalflagsInt &= (uint8_t)~AUTOSWAP_ACTIVE;
 
   /* Remove the old swaplist */
-  if (swaplist.obj.fs != NULL) {
+  if (f_isopen(&swaplist)) {
     f_close(&swaplist);
     memset(&swaplist,0,sizeof(swaplist));
   }
@@ -438,7 +438,7 @@ uint8_t change_own_list(void) {
 void change_disk(void) {
   path_t path;
 
-  if (swaplist.obj.fs == NULL) {
+  if (!f_isopen(&swaplist)) {
     DS_HOLD(1);
     /* No swaplist active, try using AUTOSWAP.LST */
     /* change_disk is called from the IEC idle loop, so ops_scratch is free */
@@ -450,7 +450,7 @@ void change_disk(void) {
     else
       set_changelist_internal(&path, ops_scratch, 0);
 
-    if (swaplist.obj.fs == NULL) {
+    if (!f_isopen(&swaplist)) {
       /* No swap list found, create one if key was "home" */
       if (key_pressed(KEY_HOME)) {
         uint8_t swapname[16]; // FIXME: magic constant
@@ -512,7 +512,7 @@ void change_init(void) {
  * would then change its images.
  */
 void change_forget(uint8_t part) {
-  if (swaplist.obj.fs != NULL && (part == MD_NO_SLOT || part == swappath.part)) {
+  if (f_isopen(&swaplist) && (part == MD_NO_SLOT || part == swappath.part)) {
     f_close(&swaplist);
     change_init();
   }

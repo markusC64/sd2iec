@@ -422,7 +422,7 @@ typedef struct {
   uint8_t  depth;
   uint8_t  ndirs;                     /* directories shown               */
   uint8_t  nimgs;                     /* images shown                    */
-  uint8_t  lfn[FF_MAX_LFN + 1];
+  uint8_t  lfn[_MAX_LFN_LENGTH + 1];
 } pick_t;
 
 static pick_t *pk;

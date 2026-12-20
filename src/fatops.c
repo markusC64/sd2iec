@@ -99,6 +99,9 @@ void parse_error(FRESULT res, uint8_t readflag) {
     break;
 
   case FR_NO_PATH:
+#ifdef CONFIG_FATFS_LEGACY
+  case FR_NOT_DIRECTORY:
+#endif
     set_error_ts(ERROR_FILE_NOT_FOUND_39,res,0);
     break;
 

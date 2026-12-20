@@ -24,13 +24,55 @@
    The FatFs functions that take a path have no volume argument, the macros
    below select the volume first. The current directory is FATFS.cdir, the
    start cluster of the directory (0 is the root).
+
+   With CONFIG_FATFS_LEGACY the FatFs of sd2iec before R0.16 is used
+   instead (fatfs-legacy/), with the same names for the call sites.
 */
 
 #ifndef SD2IEC_FF_H
 #define SD2IEC_FF_H
 
 #include "integer.h"
+
+#ifdef CONFIG_FATFS_LEGACY
+/* --------------------------------------------------------------------- */
+/* The FatFs of sd2iec before R0.16 (fatfs-legacy/), smaller in flash and */
+/* RAM, for builds that are short of both (ATmega644P). Its functions    */
+/* have the calling conventions above natively, the lines below give the */
+/* call sites the names of R0.16.                                        */
+/* --------------------------------------------------------------------- */
+
+#include "fatfs-legacy/ff.h"
+
+typedef DIR DIRC;                       /* directory handle of l_opendir */
+
+#define f_size(fp)    ((fp)->fsize)
+#define f_isopen(fp)  ((fp)->fs != NULL)
+
+/* The same casts of the path as with R0.16 below */
+#define f_open(fs,fp,path,mode)      (f_open)(fs, fp, (const UCHAR *)(path), mode)
+#define f_stat(fs,path,fno)          (f_stat)(fs, (const UCHAR *)(path), fno)
+#define f_unlink(fs,path)            (f_unlink)(fs, (const UCHAR *)(path))
+#define f_mkdir(fs,path)             (f_mkdir)(fs, (const UCHAR *)(path))
+#define f_chmod(fs,path,attr,mask)   (f_chmod)(fs, (const UCHAR *)(path), attr, mask)
+#define f_rename(fs,old,new)         (f_rename)(fs, (const UCHAR *)(old), (const UCHAR *)(new))
+
+/* l_getfree has a path argument here, it is not used */
+#define l_getfree(fs,nclst,maxclst) (l_getfree)(fs, (const UCHAR *)"", nclst, maxclst)
+
+/* Like l_readdir of R0.16, f_readdir skips the volume label */
+FRESULT l_readdir_novol(DIR *dj, FILINFO *finfo);
+#define f_readdir(dp,fno)  l_readdir_novol(dp, fno)
+
+/* in fatfs-legacy/ffcompat.c */
+FRESULT l_parent(FATFS *fs, DWORD clst, DWORD *parent);
+FRESULT l_getlabel(FATFS *fs, BYTE *label);
+
+#else /* FatFs R0.16 */
+
 #include "fatfs/ff.h"
+
+#define f_isopen(fp)  ((fp)->obj.fs != NULL)
 
 /* Longest long name that is created or returned in FILINFO.lfn */
 #define _MAX_LFN_LENGTH FF_MAX_LFN
@@ -46,5 +88,7 @@
 #define f_rename(fs,old,new)         (l_select(fs), (f_rename)((const TCHAR *)(old), (const TCHAR *)(new)))
 #define f_mount(drv,fs)              l_mount(drv, fs)
 #define f_readdir(dp,fno)            l_readdir(dp, fno)
+
+#endif /* CONFIG_FATFS_LEGACY */
 
 #endif

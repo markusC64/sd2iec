@@ -49,7 +49,12 @@ EXTRAINCDIRS =
 
 # List C source files here. (C dependencies are automatically generated.)
 SRC  = buffers.c fatops.c fileops.c main.c errormsg.c
-SRC += doscmd.c fatfs/ff.c fatfs/ffcharset.c d64ops.c diskchange.c
+SRC += doscmd.c d64ops.c diskchange.c
+ifeq ($(CONFIG_FATFS_LEGACY),y)
+  SRC += fatfs-legacy/ff.c fatfs-legacy/ffcompat.c
+else
+  SRC += fatfs/ff.c fatfs/ffcharset.c
+endif
 SRC += eeprom-conf.c parser.c utils.c led.c diskio.c
 SRC += timer.c $(CONFIG_ARCH)/arch-timer.c $(CONFIG_ARCH)/spi.c
 SRC += $(CONFIG_ARCH)/system.c
