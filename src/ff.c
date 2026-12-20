@@ -1668,12 +1668,14 @@ FRESULT f_write (
         if (fp->fptr == 0) {                      /* Is top of the file */
           clust = fp->org_clust;
           if (clust == 0)                         /* No cluster is created yet */
-            fp->org_clust = clust = create_chain(fs, 0);    /* Create a new cluster chain */
+            clust = create_chain(fs, 0);          /* Create a new cluster chain */
         } else {                                  /* Middle or end of file */
           clust = create_chain(fs, fp->curr_clust);         /* Trace or streach cluster chain */
         }
         if (clust == 0) break;                    /* Disk full */
         if (clust == 1 || clust >= fs->max_clust) goto fw_error;
+        if (fp->org_clust == 0)                   /* Only a real cluster starts the file */
+          fp->org_clust = clust;
         fp->curr_clust = clust;                   /* Current cluster */
         sect = clust2sect(fs, clust);             /* Get current sector */
         fp->csect = fs->csize;                    /* Re-initialize the left sector counter */
