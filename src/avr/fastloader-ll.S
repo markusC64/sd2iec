@@ -454,8 +454,8 @@ jiffy_send:
 
         ;; Check for ATN (J1541 doesn't do this, but I'm paranoid)
         ;; Doesn't work, further analysis required
-        sbis    _SFR_IO_ADDR(IEC_INPUT), IEC_PIN_ATN ; 1/2
-        rjmp    js_finish        ; 2 - jump if ATN is low
+        andi    r24, IEC_BIT_ATN ; 1
+        breq    js_finish        ; 1 - jump if ATN is low
 
         ;; Output the first bitpair 6us after the start
         ;; 6us is the best-case time from bus check to transmission in J1541
@@ -493,10 +493,10 @@ jiffy_send:
 
         ;; Wait until data is low, check ATN [FFDE]
         ;; This loop won't wait when EOI is signalled.
-
-0:      sbis    _SFR_IO_ADDR(IEC_INPUT), IEC_PIN_ATN ; Skip if ATN is high
-        rjmp    js_finish        ; ATN low, exit loop
-        sbic    _SFR_IO_ADDR(IEC_INPUT), IEC_PIN_DATA ; Skip if Data is low
+0:      in      r24, _SFR_IO_ADDR(IEC_INPUT) ; Read bus
+        sbrs    r24, IEC_PIN_ATN           ; Skip if ATN is high
+        rjmp    js_finish                  ; ATN low, exit loop
+        sbrc    r24, IEC_PIN_DATA          ; Skip if Data is low
         rjmp    0b                         ; No Data, no ATN -> loop
 
 js_finish:
