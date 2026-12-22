@@ -231,7 +231,8 @@ static uint16_t sector_lba(uint8_t part, uint8_t track, const uint8_t sector) {
     return track*40 + sector;
 
   case D64_TYPE_DNP:
-    return track*256 + sector;
+    /* unsigned: track*256 in a 16 bit int overflows from track 129 on */
+    return ((uint16_t)track << 8) + sector;
 #ifdef CONFIG_D80D82
   case D64_TYPE_D80:
   case D64_TYPE_D82:
