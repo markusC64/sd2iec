@@ -2906,6 +2906,25 @@ void d64_raw_directory(path_t *path, buffer_t *buf) {
 }
 
 /**
+ * dnp_header_ok - check the location of a DNP directory header
+ * @part  : partition number
+ * @track : track of the header
+ * @sector: sector of the header
+ *
+ * Returns 1 if the sector lies within the image. Otherwise it sets
+ * error 67 (illegal track or sector link) and returns 0, so a damaged
+ * directory entry or parent link cannot become the current directory.
+ */
+static uint8_t dnp_header_ok(uint8_t part, uint8_t track, uint8_t sector) {
+  if (track < 1 || track > get_param(part, LAST_TRACK) ||
+      sector >= d64_sectors_per_track(part, track)) {
+    set_error_ts(ERROR_ILLEGAL_TS_LINK, track, sector);
+    return 0;
+  }
+  return 1;
+}
+
+/**
  * d64_chdir - chdir for Dxx files
  * @path   : path object of the location of dirname
  * @dirname: directory to be changed into, NULL to move one directory
@@ -2940,6 +2959,9 @@ static uint8_t d64_chdir(path_t *path, cbmdirent_t *dirname) {
       return image_unmount(path->part);
     }
 
+    if (!dnp_header_ok(path->part, parent[0], parent[1]))
+      return 1;
+
     path->dir.dxx.track  = parent[0];
     path->dir.dxx.sector = parent[1];
     return 0;
@@ -2953,6 +2975,10 @@ static uint8_t d64_chdir(path_t *path, cbmdirent_t *dirname) {
   }
 
   if (read_entry(path->part, &dirname->pvt.dxx.dh, ops_scratch))
+    return 1;
+
+  if (!dnp_header_ok(path->part, ops_scratch[DIR_OFS_TRACK],
+                     ops_scratch[DIR_OFS_SECTOR]))
     return 1;
 
   path->dir.dxx.track  = ops_scratch[DIR_OFS_TRACK];
