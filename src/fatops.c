@@ -2693,6 +2693,19 @@ uint8_t image_read(uint8_t part, LONG offset, void *buffer, uint16_t bytes) {
   }
 #endif
 
+  /* Reading must never change the file. The image is open for writing, */
+  /* and then f_lseek extends the file up to a target beyond its end,  */
+  /* which an invalid track number in a disk image easily produces.    */
+  /* Read only what exists, as f_lseek does for a read-only file.      */
+  {
+    uint32_t start = (offset == (LONG)-1) ? fil->fptr : (uint32_t)offset;
+
+    if (start >= fil->fsize)
+      return 1;
+    if (start + bytes > fil->fsize)
+      bytes = fil->fsize - start;
+  }
+
   if (offset != (LONG)-1) {
     res = f_lseek(fil, offset);
     if (res != FR_OK) {
