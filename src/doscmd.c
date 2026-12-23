@@ -1598,6 +1598,9 @@ static const PROGMEM ident_bytes_t ident_bytes[] = {
 
 static uint8_t romsel_single; /* XR= while no DRIVES.CFG is active */
 
+/* XRW+: the automatic choice as Wheels needs it, saved by XW */
+uint8_t ident_wheels;
+
 static uint8_t *romsel_ptr(void) {
 #ifdef CONFIG_MULTIDRIVE
   return md_active ? &md_dev[md_cur].romsel : &romsel_single;
@@ -1685,6 +1688,16 @@ static uint8_t ident_current(void) {
   default:           return ROM_VFAT;
   }
 
+  /* XRW+: by the image type only, however the image is mounted. What */
+  /* the CMD drivers of Wheels handle (native, 1581) and a choice of  */
+  /* partitions is a CMD FD, a D64/D71 the drive of the same name     */
+  /* with SD2IEC detection, as Wheels can't use them on a CMD drive.  */
+  if (ident_wheels) {
+    if (key == ROM_1581 || key == ROM_FD4K || ident_choice())
+      return ROM_FD4K | ROM_HIDDEN;
+    return key;
+  }
+
   if (md_root_locked(part) || md_ctr_drive(part)) {
     if (ident_choice())
       key = ROM_FD4K;
@@ -1737,9 +1750,15 @@ static void list_xr(void) {
 #endif
 
 /* XR (list), XR<key>:name, XR<key>: (clear), XRALL: (clear all), */
-/* XR=<key>[!], XR=AUTO                                            */
+/* XR=<key>[!], XR=AUTO, XRW+/XRW- (automatic choice for Wheels)    */
 static void parse_xr(void) {
   uint8_t *str = command_buffer + 3;
+
+  if (command_length == 4 && command_buffer[2] == 'W' &&
+      (command_buffer[3] == '+' || command_buffer[3] == '-')) {
+    ident_wheels = (command_buffer[3] == '+');
+    return;
+  }
 #ifndef HAVE_ROMFILE
   uint8_t sel;
 
@@ -1793,12 +1812,15 @@ static void parse_xr(void) {
 }
 #endif
 
-/* X status: R, "=" if forced, the key, "!" if hidden (the names: XR) */
+/* X status: R, "W" with XRW+, "=" if forced, the key, "!" if hidden */
+/* (the names: XR)                                                    */
 uint8_t *ident_status(uint8_t *msg) {
   uint8_t id  = ident_current();
   uint8_t key = id & ROM_KEYMASK;
 
   *msg++ = 'R';
+  if (ident_wheels)
+    *msg++ = 'W';
   if (id & ROM_FORCED)
     *msg++ = '=';
   memcpy_P(msg, rom_keys[key], 4);

@@ -53,7 +53,8 @@ uint8_t rom_names[ROM_KEYS-1][ROM_NAME_LENGTH+1];
  * @fileexts   : file extension mapping mode
  * @drvflags0  : 16 bits of drv mappings, organized as 4 nybbles.
  * @drvflags1  : 16 bits of drv mappings, organized as 4 nybbles.
- * @imagedirs  : Disk images-as-directory mode
+ * @imagedirs  : Disk images-as-directory mode, with CONFIG_MD_IDENT
+ *               bit 7 is XRW+ (XI modes only take the low bits)
  * @romname    : M-R rom emulation file name (zero-padded, but not terminated),
  *               with CONFIG_MD_IDENT the one of identity VFAT
  * @romnames   : CONFIG_MD_IDENT only: the files of 1541, 1571, 1581, FD4K
@@ -99,6 +100,9 @@ static EEMEM struct {
  */
  
  extern int8_t lockXE;
+#ifdef CONFIG_MD_IDENT
+extern uint8_t ident_wheels;   /* XRW+, doscmd.c */
+#endif
  
 void read_configuration(void) {
   uint_fast16_t i,size;
@@ -173,8 +177,15 @@ void read_configuration(void) {
     set_drive_config(get_default_driveconfig());
 #endif
 
-  if (size > 13)
-    image_as_dir = eeprom_read_byte(&storedconfig.imagedirs);
+  if (size > 13) {
+    tmp = eeprom_read_byte(&storedconfig.imagedirs);
+#ifdef CONFIG_MD_IDENT
+    ident_wheels = tmp >> 7;
+#endif
+    /* also without CONFIG_MD_IDENT: the EEPROM may come from a build */
+    /* with it, bit 7 is no XI mode                                   */
+    image_as_dir = tmp & 0x7f;
+  }
 
 #ifdef HAVE_ROMFILE
   if (size > 29)
@@ -215,7 +226,11 @@ void write_configuration(void) {
   eeprom_write_word(&storedconfig.drvconfig0, drive_config);
   eeprom_write_word(&storedconfig.drvconfig1, drive_config >> 16);
 #endif
-  eeprom_write_byte(&storedconfig.imagedirs, image_as_dir);
+  eeprom_write_byte(&storedconfig.imagedirs, image_as_dir
+#ifdef CONFIG_MD_IDENT
+                    | (ident_wheels << 7)
+#endif
+                    );
 #ifdef HAVE_ROMFILE
   memset(rom_filename+ustrlen(rom_filename), 0, sizeof(rom_filename)-ustrlen(rom_filename));
   eeprom_write_block(rom_filename, &storedconfig.romname, ROM_NAME_LENGTH);

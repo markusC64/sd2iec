@@ -49,6 +49,7 @@ extern uint16_t datacrc;
 
 void parse_doscommand(void);
 #ifdef CONFIG_MD_IDENT
+extern uint8_t ident_wheels;
 uint8_t *ident_status(uint8_t *msg);
 uint8_t ident_parse(const uint8_t *str, uint8_t len);
 #endif

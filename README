@@ -920,8 +920,22 @@ Drive identity (CONFIG_MD_IDENT):
   FD. XR= overrides the line until the file is read again, XR=AUTO
   switches to the automatic choice, not back to the line.
 
-  The X status shows R, "=" if forced, the identity and "!" if the
-  detection is suppressed. The file names are shown by XR.
+  XRW+ switches the automatic choice to the one Wheels needs, XRW-
+  back (the default); XW saves it. Wheels detects a CMD drive by its
+  type at $FEA4, which the CMD FD identity returns, and handles native
+  and 1581 partitions of a CMD drive with its CMD drivers, but no 1541
+  or 1571 partitions. So with XRW+ the identity only depends on the
+  image type, not on how the image is mounted:
+    D64, D71                          1541, 1571 with SD2IEC detection
+    D81, DNP, a choice of partitions  CMD FD
+    FAT and other images              VFAT
+  Image changing tools for Wheels mount the image before the drive is
+  added to Wheels, so its identity is right then. Switch back with
+  XRW- before booting GEOS MegaPatch or GDOS: they need the choice of
+  XRW-. XR= and the XR lines of DRIVES.CFG override XRW+ as well.
+
+  The X status shows R, "W" with XRW+, "=" if forced, the identity and
+  "!" if the detection is suppressed. The file names are shown by XR.
 
   Builds short of flash (the 644P ones) can leave out the rom files
   with CONFIG_MD_IDENT_NO_ROMFILE=y: the automatic choice, the fixed
