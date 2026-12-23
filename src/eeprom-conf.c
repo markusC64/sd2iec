@@ -54,7 +54,8 @@ uint8_t rom_names[ROM_KEYS-1][ROM_NAME_LENGTH+1];
  * @fileexts   : file extension mapping mode
  * @drvflags0  : 16 bits of drv mappings, organized as 4 nybbles.
  * @drvflags1  : 16 bits of drv mappings, organized as 4 nybbles.
- * @imagedirs  : Disk images-as-directory mode
+ * @imagedirs  : Disk images-as-directory mode, with CONFIG_MD_IDENT
+ *               bit 7 is XRW+ (XI modes only take the low bits)
  * @romname    : M-R rom emulation file name (zero-padded, but not terminated),
  *               with CONFIG_MD_IDENT the one of identity VFAT
  * @active_bus : IEC or IEEE488
@@ -112,6 +113,9 @@ static EEMEM struct {
  */
  
  extern int8_t lockXE;
+#ifdef CONFIG_MD_IDENT
+extern uint8_t ident_wheels;   /* XRW+, doscmd.c */
+#endif
 
 bool eeprom_config_ignored = false;
 
@@ -231,8 +235,15 @@ void read_configuration(void) {
     set_drive_config(get_default_driveconfig());
 #endif
 
-  if (size > 13)
-    image_as_dir = eeprom_read_byte(&storedconfig.imagedirs);
+  if (size > 13) {
+    tmp = eeprom_read_byte(&storedconfig.imagedirs);
+#ifdef CONFIG_MD_IDENT
+    ident_wheels = tmp >> 7;
+#endif
+    /* also without CONFIG_MD_IDENT: the EEPROM may come from a build */
+    /* with it, bit 7 is no XI mode                                   */
+    image_as_dir = tmp & 0x7f;
+  }
 
   if (size > 29)
     eeprom_read_block(rom_filename, &storedconfig.romname, ROM_NAME_LENGTH);
@@ -298,7 +309,11 @@ void write_configuration(void) {
   eeprom_write_word(&storedconfig.drvconfig0, drive_config);
   eeprom_write_word(&storedconfig.drvconfig1, drive_config >> 16);
 #endif
-  eeprom_write_byte(&storedconfig.imagedirs, image_as_dir);
+  eeprom_write_byte(&storedconfig.imagedirs, image_as_dir
+#ifdef CONFIG_MD_IDENT
+                    | (ident_wheels << 7)
+#endif
+                    );
   memset(rom_filename+ustrlen(rom_filename), 0, sizeof(rom_filename)-ustrlen(rom_filename));
   eeprom_write_block(rom_filename, &storedconfig.romname, ROM_NAME_LENGTH);
   eeprom_write_byte(&storedconfig.active_bus, active_bus);
