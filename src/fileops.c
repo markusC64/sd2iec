@@ -437,34 +437,47 @@ static uint8_t dir_refill(buffer_t *buf) {
     return 0;
   }
 
-  switch (next_match(&buf->pvt.dir.dh,
-                     buf->pvt.dir.matchstr,
-                     buf->pvt.dir.match_start,
-                     buf->pvt.dir.match_end,
-                     buf->pvt.dir.filetype,
-                     &dent)) {
-  case 0:
-    if (image_as_dir != IMAGE_DIR_NORMAL &&
-        dent.opstype == OPSTYPE_FAT &&
-        listed_as_dir(dent.pvt.fat.realname)) {
-      if (IMAGE_DIR_REPLACES(image_as_dir)) {
-        list_as_dir(&dent);
-      } else {
-        /* Prepare to redisplay image file as directory */
-        buf->pvt.dir.counter = 1;
-        /* Use the end of the buffer as temporary storage */
-        memcpy(buf->data+256-sizeof(dent), &dent, sizeof(dent));
+  /* The type filter (=P, =B, ...) applies to the type as listed, which */
+  /* XI may have changed to DIR, so it is checked here after XI and not */
+  /* in next_match. Only the hidden flag is passed on.                  */
+  uint8_t want = buf->pvt.dir.filetype & TYPE_MASK;
+
+  while (1) {
+    switch (next_match(&buf->pvt.dir.dh,
+                       buf->pvt.dir.matchstr,
+                       buf->pvt.dir.match_start,
+                       buf->pvt.dir.match_end,
+                       buf->pvt.dir.filetype & ~TYPE_MASK,
+                       &dent)) {
+    case 0:
+      if (image_as_dir != IMAGE_DIR_NORMAL &&
+          dent.opstype == OPSTYPE_FAT &&
+          listed_as_dir(dent.pvt.fat.realname)) {
+        if (IMAGE_DIR_REPLACES(image_as_dir)) {
+          list_as_dir(&dent);
+        } else if (want == TYPE_DIR) {
+          /* XI2 with =B/=D: only the entry as directory */
+          dent.typeflags = TYPE_DIR;
+        } else if (!want) {
+          /* Prepare to redisplay image file as directory */
+          buf->pvt.dir.counter = 1;
+          /* Use the end of the buffer as temporary storage */
+          memcpy(buf->data+256-sizeof(dent), &dent, sizeof(dent));
+        }
+        /* XI2 with any other filter: only the entry with its own type */
       }
+      if (want && (dent.typeflags & TYPE_MASK) != want)
+        continue;
+      createentry(&dent, buf, buf->pvt.dir.format);
+      return 0;
+
+    case -1:
+      return dir_footer(buf);
+
+    default:
+      free_buffer(buf);
+      return 1;
     }
-    createentry(&dent, buf, buf->pvt.dir.format);
-    return 0;
-
-  case -1:
-    return dir_footer(buf);
-
-  default:
-    free_buffer(buf);
-    return 1;
   }
 }
 
