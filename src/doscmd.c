@@ -1776,10 +1776,22 @@ static uint8_t ident_current(void) {
   case D64_TYPE_D41: key = ROM_1541; break;
   case D64_TYPE_D71: key = ROM_1571; break;
   case D64_TYPE_D81: key = ROM_1581; break;
-#ifdef CONFIG_MULTIDRIVE
   case D64_TYPE_DNP: key = ROM_FD4K; break;
-#endif
   default:           return ROM_VFAT;
+  }
+
+  /* XRW+: by the image type only, however the image is mounted. What */
+  /* the CMD drivers of Wheels handle (native, 1581) and a choice of  */
+  /* partitions is a CMD FD, a D64/D71 the drive of the same name     */
+  /* with SD2IEC detection, as Wheels can't use them on a CMD drive.  */
+  if (globalflags2 & IDENT_WHEELS) {
+    if (key == ROM_1581 || key == ROM_FD4K
+#ifdef CONFIG_MULTIDRIVE
+        || ident_choice()
+#endif
+       )
+      return ROM_FD4K | ROM_HIDDEN;
+    return key;
   }
 
 #ifdef CONFIG_MULTIDRIVE
@@ -1789,12 +1801,12 @@ static uint8_t ident_current(void) {
       key = ROM_FD4K;
     return key | ROM_HIDDEN;
   }
+#endif
 
   /* An image entered with CD, a DNP: the sd2iec native drivers of */
   /* GEOS are meant for it                                         */
   if (key == ROM_FD4K)
     return ROM_VFAT;
-#endif
 
   return key;
 }
@@ -1834,9 +1846,18 @@ static void list_xr(void) {
 }
 
 /* XR (list), XR<key>:name, XR<key>: (clear), XRALL: (clear all), */
-/* XR=<key>[!], XR=AUTO                                            */
+/* XR=<key>[!], XR=AUTO, XRW+/XRW- (automatic choice for Wheels)    */
 static void parse_xr(void) {
   uint8_t key, sel;
+
+  if (command_length == 4 && command_buffer[2] == 'W' &&
+      (command_buffer[3] == '+' || command_buffer[3] == '-')) {
+    if (command_buffer[3] == '+')
+      globalflags2 |= IDENT_WHEELS;
+    else
+      globalflags2 &= (uint8_t)~IDENT_WHEELS;
+    return;
+  }
 
   if (command_length == 2) {
     list_xr();
@@ -1872,12 +1893,15 @@ static void parse_xr(void) {
   set_error(ERROR_SYNTAX_UNKNOWN);
 }
 
-/* X status: R, "=" if forced, the key, "!" if hidden (the names: XR) */
+/* X status: R, "W" with XRW+, "=" if forced, the key, "!" if hidden */
+/* (the names: XR)                                                    */
 uint8_t *ident_status(uint8_t *msg) {
   uint8_t id  = ident_current();
   uint8_t key = id & ROM_KEYMASK;
 
   *msg++ = 'R';
+  if (globalflags2 & IDENT_WHEELS)
+    *msg++ = 'W';
   if (id & ROM_FORCED)
     *msg++ = '=';
   memcpy_P(msg, rom_keys[key], 4);

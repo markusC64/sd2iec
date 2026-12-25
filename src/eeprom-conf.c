@@ -36,13 +36,27 @@
 #include "uart.h"
 #include "eeprom-conf.h"
 
-/* the flags of globalflags2 that XW saves */
-#if defined(CONFIG_CVT) && defined(CONFIG_MULTIDRIVE)
-#  define FLAGS2_SAVED (CVT_FSNAME | MD_NOAUTO)
-#elif defined(CONFIG_CVT)
-#  define FLAGS2_SAVED CVT_FSNAME
-#elif defined(CONFIG_MULTIDRIVE)
-#  define FLAGS2_SAVED MD_NOAUTO
+/* the flags of globalflags2 that XW saves. The flags2 byte only    */
+/* exists with CONFIG_CVT or CONFIG_MULTIDRIVE, so the EEPROM layout */
+/* of other builds stays as it was. Older firmware masks the byte    */
+/* with its own FLAGS2_SAVED, so a new flag is ignored there.        */
+#if defined(CONFIG_CVT) || defined(CONFIG_MULTIDRIVE)
+#  ifdef CONFIG_CVT
+#    define FLAGS2_CVT   CVT_FSNAME
+#  else
+#    define FLAGS2_CVT   0
+#  endif
+#  ifdef CONFIG_MULTIDRIVE
+#    define FLAGS2_MD    MD_NOAUTO
+#  else
+#    define FLAGS2_MD    0
+#  endif
+#  ifdef CONFIG_MD_IDENT
+#    define FLAGS2_IDENT IDENT_WHEELS
+#  else
+#    define FLAGS2_IDENT 0
+#  endif
+#  define FLAGS2_SAVED (FLAGS2_CVT | FLAGS2_MD | FLAGS2_IDENT)
 #endif
 #ifdef CONFIG_LCD_WS0010
 #  include "display_lcd.h"
@@ -76,7 +90,7 @@ uint8_t rom_names[ROM_KEYS-1][ROM_NAME_LENGTH+1];
  * @menu_system_enabled : the buttons control the menu or set the device address
  * @lcd_contrast, @lcd_brightness : settings of the on-board display
  * @oled_dim   : seconds until the OLED dims, 0 always off, 255 always on
- * @flags2     : subset of globalflags2 (XEC+/XEC-, XVA+/XVA-)
+ * @flags2     : subset of globalflags2 (XEC+/XEC-, XVA+/XVA-, XRW+/XRW-)
  * @romnames   : CONFIG_MD_IDENT only: the files of 1541, 1571, 1581, FD4K
  *
  * This is the data structure for the contents of the EEPROM.

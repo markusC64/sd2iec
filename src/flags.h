@@ -27,7 +27,8 @@
 #define FLAGS_H
 
 /* Optional features with flags in globalflags2 */
-#if defined(CONFIG_CVT) || defined(CONFIG_CMD_LOG) || defined(CONFIG_MULTIDRIVE)
+#if defined(CONFIG_CVT) || defined(CONFIG_CMD_LOG) || defined(CONFIG_MULTIDRIVE) || \
+    defined(CONFIG_MD_IDENT)
 #  define NEED_GLOBALFLAGS2
 #endif
 
@@ -70,6 +71,9 @@ extern uint8_t globalflags2;
                                 /* and card change. Set means off, so an       */
                                 /* EEPROM without it keeps reading the file.   */
                                 /* Saved by XW (CONFIG_MULTIDRIVE)             */
+#define IDENT_WHEELS     (1<<3) /* XRW+: automatic drive identity as Wheels    */
+                                /* needs it. Saved by XW (CONFIG_MD_IDENT,     */
+                                /* with CONFIG_CVT or CONFIG_MULTIDRIVE)       */
 
 /* Disk image-as-directory mode, defined in fileops.c */
 extern uint8_t image_as_dir;
