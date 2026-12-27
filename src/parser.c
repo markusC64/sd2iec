@@ -399,8 +399,10 @@ uint8_t parse_path(uint8_t *in, path_t *path, uint8_t **name, uint8_t for_cd) {
           if ((dent.typeflags & TYPE_MASK) != TYPE_DIR) {
             /* Not a directory */
             /* FIXME: Try to mount as image here so they can be accessed like a directory */
+            /* use the name on FAT, shifted letters in the command hide the extension */
+            uint8_t *file = dent.opstype == OPSTYPE_FAT ? dent.pvt.fat.realname : in;
             if (for_cd && saved == 0 &&
-                (check_imageext(in) != IMG_UNKNOWN || md_ctr_enterable(in))) {
+                (check_imageext(file) != IMG_UNKNOWN || md_ctr_enterable(file))) {
               /* no further path components, last one is an image file */
               *name = in;
               return 0;
