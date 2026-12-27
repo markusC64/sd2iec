@@ -953,7 +953,7 @@ LOAD:
           if (current_error != ERROR_OK) { jump_out_mainmenu = 1; return; }
         } else {
           update_current_dir(&browse_path);
-          previous_file_dirent.name[0] = 0;   // mirror do_chdir(): invalidate LOAD"*"
+          clear_previous_file();   // mirror do_chdir(): invalidate LOAD"*"
         }
       } else {                                   // image entry: exact CBM name
         clear_command_buffer();
