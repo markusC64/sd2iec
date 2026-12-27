@@ -52,6 +52,7 @@
 #include "wrapops.h"
 #include "fatops.h"
 #include "multidrive.h"
+#include "lp.h"
 
 #define P00_HEADER_SIZE       26
 #define P00_CBMNAME_OFFSET    8
@@ -1907,10 +1908,15 @@ int8_t fat_readdir(dh_t *dh, cbmdirent_t *dent) {
  *
  * Several drives can share a FAT volume, so one of them can reach the
  * image another one has mounted. Returns 1 and sets error 60 for such a
- * file, which must not be deleted or renamed, 0 otherwise.
+ * file, which must not be deleted or renamed, 0 otherwise. The files of
+ * LP devices are closed, so they are never in use.
  */
 static uint8_t fat_in_use(path_t *path, cbmdirent_t *dent) {
   uint8_t i;
+
+#ifdef CONFIG_MD_LP
+  lp_close_all();               // opened again when more data arrives
+#endif
 
   /* nothing to compare: M2I entries and empty files have no cluster */
   if (dent->opstype == OPSTYPE_M2I || dent->pvt.fat.cluster == 0)
