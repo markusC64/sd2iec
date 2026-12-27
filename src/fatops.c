@@ -2459,6 +2459,12 @@ uint8_t image_chdir(path_t *path, cbmdirent_t *dent) {
       return 0;
     return image_unmount(path->part);
   }
+
+  /* "//" is the image itself, it has no other directories */
+  if (dent->name[0] == 0)
+    return 0;
+
+  set_error(ERROR_FILE_NOT_FOUND_39);
   return 1;
 }
 
