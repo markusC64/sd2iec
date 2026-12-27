@@ -300,6 +300,11 @@ static void build_rows(void) {
       if (i != NONE)
         st->rows[n++] = i;
     }
+#ifdef CONFIG_MD_CONTAINERS
+    i = find_live(a, MD_CONTAINER);
+    if (i != NONE)
+      st->rows[n++] = i;
+#endif
   }
   if (count_devices() < MD_MAX_DEVICES)
     st->rows[n++] = ROW_ADD;
@@ -830,7 +835,7 @@ uint8_t md_browse_select(void) {
   for (i = 0; i < MD_MAX_DEVICES; i++) {
     if (!md_dev[i].address)
       continue;
-    for (r = 0; r <= MD_MAX_DRIVE; r++)
+    for (r = 0; r <= MD_MAX_PART; r++)
       for (s = 0; s < md_slots; s++)
         if (md_slot_dev[s] == i && md_slot_drv[s] == r)
           l.slot[l.n++] = s;
