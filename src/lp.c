@@ -94,6 +94,8 @@ static void count_idle(lp_t *st) {
 /* a write error: the error LED, the file is closed (refill freed it), */
 /* the rest of the bus phase is dropped                               */
 static void failed(uint8_t dev) {
+  if (is_open(dev))
+    free_buffer(lp[dev].buf);  // after a failed refill it is free already
   lp[dev].buf    = NULL;
   lp[dev].broken = 1;
   set_error_led(1);
@@ -269,15 +271,17 @@ void lp_close(uint8_t dev) {
   uint8_t err   = current_error;
   uint8_t track = current_error_track;
   uint8_t sect  = current_error_sector;
+  uint8_t res;
 
   if (!is_open(dev))
     return;
 
-  if (lp[dev].buf->cleanup(lp[dev].buf))
-    set_error_led(1);
+  res = lp[dev].buf->cleanup(lp[dev].buf);
   free_buffer(lp[dev].buf);
   lp[dev].buf = NULL;
   set_error_ts(err, track, sect);
+  if (res)
+    set_error_led(1);
 }
 
 void lp_close_all(void) {
@@ -333,9 +337,10 @@ void lp_tick(void) {
       uint8_t sect  = current_error_sector;
 
       if (lp[i].buf->refill(lp[i].buf) ||
-          f_sync(&lp[i].buf->pvt.fat.fh) != FR_OK)
+          f_sync(&lp[i].buf->pvt.fat.fh) != FR_OK) {
+        set_error_ts(err, track, sect);
         failed(i);
-      set_error_ts(err, track, sect);
+      }
     }
   }
 }
