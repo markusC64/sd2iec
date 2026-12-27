@@ -2281,8 +2281,10 @@ static void d64_open_write(path_t *path, cbmdirent_t *dent, uint8_t type, buffer
   buf->pvt.d64.track  = t;
   buf->pvt.d64.sector = s;
 #ifdef CONFIG_CVT
-  if (cvt)
-    buf->cleanup      = d64_cvt_write_cleanup;
+  if (cvt) {
+    buf->pvt.d64cvtw.dir = path->dir;
+    buf->cleanup         = d64_cvt_write_cleanup;
+  }
 #endif
 }
 
@@ -4529,24 +4531,54 @@ static uint8_t cvt_split(uint8_t part, buffer_t *buf, const uint8_t *high,
 }
 
 /**
+ * cvt_name_exists - check if another file of a directory has a name
+ * @path: path of the directory
+ * @dh  : directory entry of the file itself
+ * @name: the name, 0-terminated
+ *
+ * Returns 0 if not, 1 if the name exists or the directory can't be read
+ * (the error channel is set).
+ */
+static uint8_t cvt_name_exists(path_t *path, struct d64dh *dh, const uint8_t *name) {
+  dh_t        dir;
+  cbmdirent_t dent;
+  int8_t      res;
+
+  if (d64_opendir(&dir, path))
+    return 1;
+
+  while ((res = d64_readdir(&dir, &dent)) == 0) {
+    if (dent.pvt.dxx.dh.track == dh->track &&
+        dent.pvt.dxx.dh.sector == dh->sector &&
+        dent.pvt.dxx.dh.entry == dh->entry)
+      continue;
+    if (!ustrcmp(dent.name, name)) {
+      set_error(ERROR_FILE_EXISTS);
+      return 1;
+    }
+  }
+  return res > 0;
+}
+
+/**
  * cvt_to_geos - convert a CVT stored as file into the GEOS file
- * @part: partition
+ * @path: path of the directory
  * @dh  : directory entry of the file
  * @buf : work buffer
  *
  * The CVT is checked completely before anything is changed. The directory
  * entry is restored from the signature block except the name, which is set
- * with d64_rename at the end (that is the place for a check that the name
- * does not exist yet). Returns 0 on success, otherwise the error channel is
- * set (64: not a valid CVT, nothing changed).
+ * with d64_rename at the end. Returns 0 on success, otherwise the error
+ * channel is set (64: not a valid CVT, nothing changed; 63: the name inside
+ * exists, the file is converted but keeps its name).
  */
-static uint8_t cvt_to_geos(uint8_t part, struct d64dh *dh, buffer_t *buf) {
+static uint8_t cvt_to_geos(path_t *path, struct d64dh *dh, buffer_t *buf) {
+  uint8_t part = path->part;
   uint8_t *p = buf->data + 2;
   uint8_t sig[2], info[2], rec[2], high[2], data[2], hdr[5];
   uint8_t struc, v2, freed;
   uint16_t blocks;
   cbmdirent_t dent;
-  path_t path;
 
   /* the file itself: a GEOS file is not a CVT */
   if (read_entry(part, dh, ops_scratch))
@@ -4660,13 +4692,14 @@ static uint8_t cvt_to_geos(uint8_t part, struct d64dh *dh, buffer_t *buf) {
   if (high[0])
     free_sector(part, high[0], high[1]);
 
-  /* The name from the signature block, 16 bytes with the $a0 padding.   */
-  /* TODO (beta): the rename must check that the name does not exist yet */
+  /* The name from the signature block without the $a0 padding */
   memmove(buf->data, p + CVT_NAME_OFFSET, CBM_NAME_LENGTH);
   buf->data[CBM_NAME_LENGTH] = 0;
-  path.part = part;
+  strnsubst(buf->data, CBM_NAME_LENGTH, 0xa0, 0);
+  if (cvt_name_exists(path, dh, buf->data))
+    return 1;
   dent.pvt.dxx.dh = *dh;
-  d64_rename(&path, &dent, buf->data);
+  d64_rename(path, &dent, buf->data);
 
   return 0;
 
@@ -4917,13 +4950,16 @@ uint8_t d64_is_cvt_channel(buffer_t *buf) {
  */
 static uint8_t d64_cvt_write_cleanup(buffer_t *buf) {
   struct d64dh dh = buf->pvt.d64.dh;
-  uint8_t part = buf->pvt.d64.part;
+  path_t path;
   uint8_t res;
+
+  path.part = buf->pvt.d64.part;
+  path.dir  = buf->pvt.d64cvtw.dir;
 
   if (d64_write_finish(buf))
     return 1;
 
-  res = cvt_to_geos(part, &dh, buf);
+  res = cvt_to_geos(&path, &dh, buf);
 
   buf->cleanup = callback_dummy;
   free_buffer(buf);
@@ -4952,7 +4988,7 @@ static void d64_change_type(path_t *path, cbmdirent_t *dent, uint8_t newtype) {
        if ((newtype & (uint8_t)~CHTYPE_CONVERT) == TYPE_CVT)
          cvt_from_geos(path->part, &dent->pvt.dxx.dh, dent, buf);
        else
-         cvt_to_geos(path->part, &dent->pvt.dxx.dh, buf);
+         cvt_to_geos(path, &dent->pvt.dxx.dh, buf);
 
        free_buffer(buf);
        return;
