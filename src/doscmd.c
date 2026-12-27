@@ -805,7 +805,7 @@ void do_chdir(uint8_t *parsestr) {
     return;
 
   /* clear '*' file */
-  previous_file_dirent.name[0] = 0;
+  clear_previous_file();
 
   /* CMD drives change to the root directory when the argument is a single slash */
   if ((name[0] == '/' && !name[1]) ||
