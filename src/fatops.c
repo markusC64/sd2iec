@@ -1104,6 +1104,10 @@ static uint8_t fat_cvt_seek(buffer_t *buf, uint32_t pos, uint8_t index) {
   buf->read   = 1;
   return fat_cvt_record_read(buf);
 }
+
+uint8_t fat_is_cvt_channel(buffer_t *buf) {
+  return buf->seek == fat_cvt_seek;
+}
 #endif
 
 /**

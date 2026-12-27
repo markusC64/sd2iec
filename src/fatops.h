@@ -57,6 +57,11 @@ void     fat_format_image(path_t *path, uint8_t *name, uint8_t *id);
 
 extern const fileops_t fatops;
 
+#ifdef CONFIG_CVT
+/* Non-zero if P selects a VLIR record on this channel */
+uint8_t fat_is_cvt_channel(buffer_t *buf);
+#endif
+
 #ifdef CONFIG_EINFO
 /* E?: what a file is on FAT (kind, physical names, canonical) */
 uint8_t fat_describe(path_t *path, cbmdirent_t *dent, uint8_t *typed, uint8_t *out);
