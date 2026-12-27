@@ -78,6 +78,7 @@
 #include "d64ops.h"
 #include "dirent.h"
 #include "diskchange.h"
+#include "fileops.h"
 #include "doscmd.h"
 #include "errormsg.h"
 #include "eefs-ops.h"
@@ -202,6 +203,11 @@ void md_select(uint8_t idx) {
 
   if (idx == md_cur || idx >= MD_MAX_DEVICES)
     return;
+
+#ifndef CONFIG_MD_LAST_FILE_PER_DEVICE
+  /* the last file for LOAD"*" is shared and belongs to this device */
+  clear_previous_file();
+#endif
 
   dev = &md_dev[md_cur];
   dev->cur_part   = current_part;
