@@ -4694,6 +4694,48 @@ static uint8_t cvt_zero_padding(uint8_t part, uint8_t t, uint8_t s, uint8_t used
 }
 
 /**
+ * cvt_shared_records - check if records of a VLIR file share sectors
+ * @buf: work buffer, pvt.d64cvt is set up
+ *
+ * Chains that meet have the same last sector, so each entry of the RECORD
+ * block in buf is replaced by it and compared with the ones before.
+ * Returns 0 if all records are separate, otherwise the error channel is
+ * set.
+ */
+static uint8_t cvt_shared_records(buffer_t *buf) {
+  uint8_t part = buf->pvt.d64cvt.part;
+  uint8_t *p, *q, link[2];
+
+  if (checked_read(part, buf->pvt.d64cvt.track, buf->pvt.d64cvt.sector,
+                   buf->data, 256, ERROR_ILLEGAL_TS_LINK))
+    return 1;
+
+  for (p = buf->data + 2; p < buf->data + 256; p += 2) {
+    if (!p[0]) {
+      if (!p[1])
+        break;                  /* 00/00: no more records */
+      continue;
+    }
+
+    while (1) {
+      if (checked_read(part, p[0], p[1], link, 2, ERROR_ILLEGAL_TS_LINK))
+        return 1;
+      if (!link[0])
+        break;
+      p[0] = link[0];
+      p[1] = link[1];
+    }
+
+    for (q = buf->data + 2; q < p; q += 2)
+      if (q[0] == p[0] && q[1] == p[1]) {
+        set_error(ERROR_FILE_TYPE_MISMATCH);
+        return 1;
+      }
+  }
+  return 0;
+}
+
+/**
  * cvt_from_geos - convert a file into a CVT stored as PRG file
  * @part: partition
  * @dh  : directory entry of the file
@@ -4745,8 +4787,9 @@ static uint8_t cvt_from_geos(uint8_t part, struct d64dh *dh, cbmdirent_t *dent, 
   buf->pvt.d64cvt.state  = 0;
 
   if (struc) {
-    /* ... and all records (this also finds out if V2 is needed) */
-    if (cvt_record_block(buf, 0))
+    /* ... and all records (this also finds out if V2 is needed and */
+    /* stops at a chain that runs in a loop)                          */
+    if (cvt_record_block(buf, 0) || cvt_shared_records(buf))
       return 1;
     v2 = buf->pvt.d64cvt.state & CVT_FLAG_V2;
 
