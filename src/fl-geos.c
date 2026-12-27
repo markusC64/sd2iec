@@ -303,6 +303,14 @@ bool load_geos(UNUSED_PARAMETER) {
     case 0x0439: // 1541 stage 3 set address
     case 0x04a5: // 1571 stage 3 set address
       // Note: identical in stage 2, address 0428, probably unused
+#ifdef CONFIG_MULTIDRIVE
+      if (md_active) {
+        /* the other devices keep their addresses */
+        if (!md_set_address(cmddata[2] & 0x1f))
+          display_address(cmddata[2] & 0x1f);
+        break;
+      }
+#endif
       device_address = cmddata[2] & 0x1f;
       display_address(device_address);
       break;
