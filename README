@@ -1064,9 +1064,9 @@ the same time. Each address is a device of its own with its own drives,
 current partition and error channel. Each drive is a directory or a
 disk image on the card.
 
-Multi-drive support is a build option: add CONFIG_MULTIDRIVE=y to the
-configuration file of your device. None of the configs/config-* files
-enables it, as it needs additional flash and RAM. A sensible setting is
+Multi-drive support is the build option CONFIG_MULTIDRIVE=y, it needs
+additional flash and RAM. Whether the configuration of your board
+enables it is in its file under configs/. A sensible setting is
 CONFIG_MAX_PARTITIONS=9 and CONFIG_MAX_VOLUMES=2, which gives 8 drives
 on the first two FAT partitions of the card.
 
@@ -1219,11 +1219,10 @@ the error channel. XV- deletes all devices at once.
 
 Container images
 ----------------
-With CONFIG_MD_CONTAINERS=y (in addition to CONFIG_MULTIDRIVE=y; none
-of the configs/config-* files enables it) a device can be a CMD drive
-with all partitions of a container image: D1M, D2M and D4M images of a
-CMD FD-2000/FD-4000, RL images of a CMD RAMLink and DHD images of a
-CMD HD (see below). The drive is "*":
+With CONFIG_MD_CONTAINERS=y (in addition to CONFIG_MULTIDRIVE=y) a
+device can be a CMD drive with all partitions of a container image: D1M,
+D2M and D4M images of a CMD FD-2000/FD-4000, RL images of a CMD RAMLink
+and DHD images of a CMD HD (see below). The drive is "*":
 
   10:* = //GAMES/COLLECTION.D4M
 
@@ -1256,23 +1255,21 @@ partitions with their names from the table, and the system partition.
   or renaming of partitions.
 - CD into a container file does not make it such a device, it lists
   its partitions to enter one of them, see XI.
-- CMD HD images (DHD) need CONFIG_MD_DHD=y in addition (not in the
-  configs either). The system area is found by its signature on a 64 KB
-  boundary (0x30000 in all images known), the partition table through
-  its parameter block. Partitions may lie anywhere in the file, also
-  beyond 16 MB (this costs 2 bytes of RAM per drive of the pool). A CMD
-  HD can have up to 254 partitions, those numbered above 31 can only be
-  left out with "!", see above.
+- CMD HD images (DHD) need CONFIG_MD_DHD=y in addition. The system area
+  is found by its signature on a 64 KB boundary (0x30000 in all images
+  known), the partition table through its parameter block. Partitions
+  may lie anywhere in the file, also beyond 16 MB (this costs 2 bytes of
+  RAM per drive of the pool). A CMD HD can have up to 254 partitions,
+  those numbered above 31 can only be left out with "!", see above.
 - RAMLink images of the larger RLXL type are not supported.
 
 LP devices
 ----------
-With CONFIG_MD_LP=y (in addition to CONFIG_MULTIDRIVE=y; none of the
-configs/config-* files enables it) an address can be an LP device: like
-a printer or a plotter it only listens, and everything sent to it is
-appended to a file on the card. What a printer would have made of it is
-up to a program on a computer that knows that printer: sd2iec only
-records what happened on the bus.
+With CONFIG_MD_LP=y (in addition to CONFIG_MULTIDRIVE=y) an address can
+be an LP device: like a printer or a plotter it only listens, and
+everything sent to it is appended to a file on the card. What a printer
+would have made of it is up to a program on a computer that knows that
+printer: sd2iec only records what happened on the bus.
 
   4:LP = //PRINT/LOG,S          XV+4:LP=//PRINT/LOG,S
 
