@@ -2094,6 +2094,12 @@ void md_init(void) {
   uint8_t prev_address = MD_CUR_ADDRESS;
   uint8_t i;
 
+  if (md_active) {
+    /* an open file would go on in the image of another drive */
+    free_multiple_buffers(FMB_ALL);
+    change_forget(MD_NO_SLOT);
+  }
+
   for (i = 0; i < MD_MAX_DEVICES; i++)
     old_address[i] = md_dev[i].address;
 
