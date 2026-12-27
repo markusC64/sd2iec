@@ -80,10 +80,16 @@ static void list_as_dir(cbmdirent_t *dent) {
 
 uint8_t       image_as_dir;
 
-/* the file LOAD"*" opens again, one for each device */
-#ifdef CONFIG_MULTIDRIVE
+/* The file LOAD"*" opens again. With CONFIG_MD_LAST_FILE_PER_DEVICE  */
+/* each device has its own, like real drives (about 53 bytes of RAM for */
+/* each device). Otherwise all devices share one, which md_select       */
+/* clears when another device is addressed: a device forgets its last   */
+/* file then, but never loads the one of another device.                */
+#if defined(CONFIG_MULTIDRIVE) && defined(CONFIG_MD_LAST_FILE_PER_DEVICE)
+#  define LAST_FILE (previous_files[md_cur])
 static previous_file_t previous_files[MD_MAX_DEVICES];
 #else
+#  define LAST_FILE (previous_files[0])
 static previous_file_t previous_files[1];
 #endif
 
@@ -1020,18 +1026,18 @@ static void free_unopened_buffer(buffer_t *buf) {
 }
 
 previous_file_t *previous_file(void) {
-  previous_file_t *file = &previous_files[md_cur];
+  previous_file_t *file = &LAST_FILE;
 
   return file->dent.name[0] ? file : NULL;
 }
 
 void set_previous_file(path_t *path, cbmdirent_t *dent) {
-  previous_files[md_cur].path = *path;
-  previous_files[md_cur].dent = *dent;
+  LAST_FILE.path = *path;
+  LAST_FILE.dent = *dent;
 }
 
 void clear_previous_file(void) {
-  previous_files[md_cur].dent.name[0] = 0;
+  LAST_FILE.dent.name[0] = 0;
 }
 
 void clear_previous_files(uint8_t part) {
@@ -1062,8 +1068,8 @@ static uint8_t take_record_select(void) {
 #endif
 
 void file_open_previous(void) {
-  cbmdirent_t dent = previous_files[md_cur].dent;
-  path_t      path = previous_files[md_cur].path;
+  cbmdirent_t dent = LAST_FILE.dent;
+  path_t      path = LAST_FILE.path;
   buffer_t *buf = alloc_buffer();
 
   if (!buf)

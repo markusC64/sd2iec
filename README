@@ -1077,6 +1077,13 @@ partitions of the card can be used for them (default: as many as
 CONFIG_MAX_PARTITIONS). Each of them costs a FAT volume structure with
 a sector buffer in RAM, so keep it small.
 
+LOAD"*" loads the last file again. By default all devices share one
+last file, which is forgotten as soon as another device is addressed,
+so LOAD"*" never loads the file of another device. With
+CONFIG_MD_LAST_FILE_PER_DEVICE=y every device keeps its own, like real
+drives; that costs about 53 bytes of RAM for each device, which an
+ATmega1281 has not got to spare.
+
 Without a configuration nothing changes: the device is a single drive
 at the address stored in the EEPROM, as usual.
 
