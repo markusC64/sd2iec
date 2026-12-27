@@ -194,6 +194,8 @@ Supported commands:
 
   CD is also used to mount/unmount image files. Just change into them
   as if they were a directory and use CD:_ (left arrow on the C64) to leave.
+  Inside an image // is the image, so leave it before entering another one.
+  A path that is not in the image gives error 39.
   Please note that image files are detected by file extension and file size
   and there is no reliable way to see if a file is a valid image file.
 
