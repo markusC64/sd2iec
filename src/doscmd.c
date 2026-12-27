@@ -2328,6 +2328,9 @@ static void parse_validate(void) {
   }
 
   if (partition[part].fop == &d64ops) {
+    /* V frees the blocks of files that are still open for writing */
+    free_multiple_buffers(FMB_DEV_USER_CLEAN);
+
     set_busy_led(1);
     d64_validate(part, flags);
     update_leds();
