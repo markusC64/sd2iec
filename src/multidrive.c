@@ -284,6 +284,21 @@ typedef struct {
   uint8_t  path_start;   /* offset of the path       */
 } md_head_t;
 
+/* Read the address at line[i] into h, valid are 0 and 4..30. Returns */
+/* the position after it or 0 if it is invalid.                       */
+static uint8_t head_address(const uint8_t *line, uint8_t i, md_head_t *h) {
+  uint16_t a = 0;
+
+  h->addr_start = i;
+  while (isdigit(line[i]) && i - h->addr_start < 3)
+    a = a * 10 + (line[i++] - '0');
+  h->addr_len = i - h->addr_start;
+  if (h->addr_len == 0 || (a != 0 && (a < 4 || a > 30)))
+    return 0;
+  h->address = a;
+  return i;
+}
+
 /**
  * parse_head - parse the start of a configuration file line
  * @line: line, 0-terminated, at most 255 characters; a line end in it
@@ -310,13 +325,8 @@ static uint8_t parse_head(uint8_t *line, md_head_t *h) {
     BLANKS();
   }
 #endif
-  h->addr_start = i;
-  h->address    = 0;
-  while (isdigit(line[i]) && i - h->addr_start < 3)
-    h->address = h->address * 10 + (line[i++] - '0');
-  h->addr_len = i - h->addr_start;
-  if (h->addr_len == 0 ||
-      (h->address != 0 && (h->address < 4 || h->address > 30)))
+  i = head_address(line, i, h);
+  if (!i)
     return 0;
 
   BLANKS();
@@ -480,7 +490,8 @@ static uint8_t mount_slot(uint8_t *path, uint8_t slot, uint8_t start) {
  * Returns the offset of the path, 0 if it is no LP line.
  */
 static uint8_t lp_head(uint8_t *line, uint8_t *addr) {
-  uint8_t i = 0, n = 0, a = 0;
+  uint16_t a = 0;
+  uint8_t  i = 0, n = 0;
 
 #define BLANKS() while (line[i] == ' ' || line[i] == '\t') i++
 
@@ -1463,13 +1474,8 @@ static uint8_t ident_head(uint8_t *line, md_head_t *h) {
 #define BLANKS() while (line[i] == ' ' || line[i] == '\t') i++
 
   BLANKS();
-  h->addr_start = i;
-  h->address    = 0;
-  while (isdigit(line[i]) && i - h->addr_start < 3)
-    h->address = h->address * 10 + (line[i++] - '0');
-  h->addr_len = i - h->addr_start;
-  if (h->addr_len == 0 ||
-      (h->address != 0 && (h->address < 4 || h->address > 30)))
+  i = head_address(line, i, h);
+  if (!i)
     return 0;
   BLANKS();
   if (line[i++] != ':')
