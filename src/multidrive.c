@@ -1521,6 +1521,34 @@ static uint8_t apply_ident(uint8_t *line, uint8_t *done) {
 #endif
 
 /**
+ * open_config - open DRIVES.CFG for reading
+ * @fh: file handle
+ *
+ * If md_edit_save was interrupted between deleting the old file and
+ * renaming the new one, only DRIVES.TMP exists, which was complete at
+ * that point: the rename is done here.
+ */
+static FRESULT open_config(FIL *fh) {
+  FATFS   *fs = &fatvol[0];
+  uint8_t name_cfg[] = MD_CONFIG_FILE;
+  uint8_t name_tmp[] = MD_TEMP_FILE;
+  FRESULT res;
+
+  fs->curr_dir = 0;
+  res = f_open(fs, fh, name_cfg, FA_READ | FA_OPEN_EXISTING);
+  if (res != FR_NO_FILE)
+    return res;
+
+  res = f_rename(fs, name_tmp, name_cfg);
+  if (res == FR_NO_FILE)
+    return res;
+  if (res == FR_OK)
+    return f_open(fs, fh, name_cfg, FA_READ | FA_OPEN_EXISTING);
+  /* the rename failed (write protected card), read the new file as it is */
+  return f_open(fs, fh, name_tmp, FA_READ | FA_OPEN_EXISTING);
+}
+
+/**
  * md_edit_load - read the drive lines of DRIVES.CFG for editing
  * @tab   : table to fill, path pointers set by the caller
  * @max   : number of entries in tab
@@ -1533,13 +1561,11 @@ uint8_t md_edit_load(md_edit_t *tab, uint8_t max, uint8_t *exists) {
   FIL       fh;
   uint32_t  pos = 0;
   uint8_t   count = 0, i;
-  uint8_t   name[] = MD_CONFIG_FILE;
   md_head_t h;
   uint8_t   *path;
 
   *exists = 0;
-  fatvol[0].curr_dir = 0;
-  if (f_open(&fatvol[0], &fh, name, FA_READ | FA_OPEN_EXISTING) != FR_OK)
+  if (open_config(&fh) != FR_OK)
     return 0;
   *exists = 1;
 
@@ -1891,8 +1917,6 @@ static void md_load(uint8_t prev_address) {
   /* XVL:name points into the command buffer, which is used below */
   if (load_name)
     ustrcpy(name, load_name);
-  else
-    memcpy_P(name, PSTR(MD_CONFIG_FILE), sizeof(MD_CONFIG_FILE));
 
   /* fatops_init mounted the FAT volumes as partitions 1..max_part */
   md_volumes = max_part;
@@ -1904,18 +1928,14 @@ static void md_load(uint8_t prev_address) {
       (load_req == MD_LOAD_AUTO && (globalflags & MD_NOAUTO)))
     return;
 
-  part_fatfs(0)->curr_dir = 0;
-  res = f_open(part_fatfs(0), &fh, name, FA_READ | FA_OPEN_EXISTING);
-  if (res != FR_OK) {
-    /* md_edit_save was interrupted between deleting the old file */
-    /* and renaming the new one, which was complete at that point    */
-    uint8_t tmpname[] = MD_TEMP_FILE;
-    if (load_name)
-      return;
-    res = f_open(part_fatfs(0), &fh, tmpname, FA_READ | FA_OPEN_EXISTING);
-    if (res != FR_OK)
-      return;
+  if (load_name) {
+    part_fatfs(0)->curr_dir = 0;
+    res = f_open(part_fatfs(0), &fh, name, FA_READ | FA_OPEN_EXISTING);
+  } else {
+    res = open_config(&fh);
   }
+  if (res != FR_OK)
+    return;
   load_req = MD_LOAD_AUTO;
   md_other_cfg = (load_name != NULL);
 
