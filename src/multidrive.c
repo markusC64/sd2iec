@@ -714,13 +714,13 @@ static uint16_t container_table(FIL *fil, uint8_t *name, uint8_t *unit,
       if (!memcmp_P(data + DHD_OFS_SIG - DHD_OFS_TABLE, dhd_sig, sizeof(dhd_sig)))
         break;
     }
-    table += ((uint32_t)data[0] << 16) | (data[1] << 8);
+    table += ((uint32_t)data[0] << 16) | ((uint16_t)data[1] << 8);
 #endif
   } else {
     return 0;
   }
 
-  if (table + 256 > fsize)
+  if (table >= 0x1000000UL || table + 256 > fsize)
     return 0;
   return table >> 8;
 }
