@@ -37,6 +37,9 @@
 #ifndef CONFIG_MAX_VOLUMES
 #  define CONFIG_MAX_VOLUMES CONFIG_MAX_PARTITIONS
 #endif
+#if CONFIG_MAX_VOLUMES > CONFIG_MAX_PARTITIONS
+#  error "CONFIG_MAX_VOLUMES must not be larger than CONFIG_MAX_PARTITIONS"
+#endif
 
 /* FatFs volume structures, partition[].fatfs points into this array */
 extern FATFS fatvol[CONFIG_MAX_VOLUMES];
