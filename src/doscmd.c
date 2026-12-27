@@ -930,7 +930,7 @@ static void parse_dircommand(void) {
 static void parse_block(void) {
   uint8_t  *str;
   buffer_t *buf;
-  uint8_t  params[4];
+  uint8_t  params[4], part;
   int8_t   pcount;
 
   clean_cmdbuffer();
@@ -958,8 +958,17 @@ static void parse_block(void) {
       return;
     }
 
+    part = buf->pvt.buffer.part;
+    if (md_is_cbmdos()) {
+      part = md_drive_slot(params[1]);
+      if (part == MD_NO_SLOT) {
+        set_error(ERROR_DRIVE_NOT_READY);
+        return;
+      }
+    }
+
     if (*str == 'R') {
-      read_sector(buf, buf->pvt.buffer.part, params[2], params[3]);
+      read_sector(buf, part, params[2], params[3]);
       if (command_buffer[0] == 'B') {
         buf->position = 1;
         buf->lastused = buf->data[0];
@@ -970,7 +979,7 @@ static void parse_block(void) {
     } else {
       if (command_buffer[0] == 'B')
         buf->data[0] = buf->position-1; // FIXME: Untested, verify!
-      write_sector(buf, buf->pvt.buffer.part, params[2], params[3]);
+      write_sector(buf, part, params[2], params[3]);
     }
     break;
 
