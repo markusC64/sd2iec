@@ -820,7 +820,7 @@ static uint8_t free_sector(uint8_t part, uint8_t track, uint8_t sector) {
  * with a revision 3.0 ROM.
  */
 static uint8_t get_first_sector(uint8_t part, uint8_t *track, uint8_t *sector) {
-  int8_t distance = 1;
+  int16_t distance = 1; /* a D82 has 154 tracks */
 
   /* DNP uses a simple "first free" allocation scheme, starting at track 2.  */
   /* It is not known if this is the same algorithm as used in the original   */
