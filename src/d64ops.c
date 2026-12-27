@@ -828,17 +828,20 @@ static uint8_t get_first_sector(uint8_t part, uint8_t *track, uint8_t *sector) {
   if ((partition[part].imagetype & D64_TYPE_MASK) == D64_TYPE_DNP) {
     *track = 2;
     while (sectors_free(part, *track) == 0) {
+      if (*track == 1) {
+        /* Track 1 is the last one tried, there are no free sectors anywhere */
+        if (current_error == ERROR_OK)
+          set_error(ERROR_DISK_FULL);
+        return 1;
+      }
+
       (*track)++;
 
-      if (*track == get_param(part, LAST_BAM_TRACK) ||
+      if (*track > get_param(part, LAST_BAM_TRACK) ||
           *track == 0) {
         /* Wrap to track 1 */
         *track = 1;
       }
-
-      if (*track == 2)
-        /* If we're at track 2 again there are no free sectors anywhere */
-        return 1;
     }
   } else {
     /* Look for a track with free sectors close to the directory */
@@ -894,15 +897,18 @@ static uint8_t get_next_sector(uint8_t part, uint8_t *track, uint8_t *sector) {
     while (sectors_free(part, newtrack) == 0) {
       newtrack++;
 
-      if (newtrack == get_param(part, LAST_BAM_TRACK) ||
+      if (newtrack > get_param(part, LAST_BAM_TRACK) ||
           newtrack == 0) {
         /* Wrap to track 1 */
         newtrack = 1;
       }
 
-      if (newtrack == *track)
+      if (newtrack == *track) {
         /* Returned to the start track -> no free sectors anywhere */
+        if (current_error == ERROR_OK)
+          set_error(ERROR_DISK_FULL);
         return 1;
+      }
     }
 
     uint8_t newsector;
