@@ -31,7 +31,6 @@
 #include "doscmd.h"
 #include "errormsg.h"
 #include "fatops.h"
-#include "fileops.h"
 #include "flags.h"
 #include "ff.h"
 #include "gcccompat.h"
@@ -438,7 +437,7 @@ void change_init(void) {
 
 #ifdef CONFIG_MULTIDRIVE
 /**
- * change_forget - drop the swap list and the last file of a drive
+ * change_forget - drop the swap list of a drive
  * @part: partition of the drive, MD_NO_SLOT for every drive
  *
  * Called when a slot of the pool is freed or the drives are set up
@@ -446,8 +445,6 @@ void change_init(void) {
  * would then change its images.
  */
 void change_forget(uint8_t part) {
-  clear_previous_files(part);
-
   if (swaplist.fs != NULL && (part == MD_NO_SLOT || part == swappath.part)) {
     f_close(&swaplist);
     change_init();

@@ -61,19 +61,8 @@ extern uint8_t record_select;
 #define CVT_NAME_OFFSET 3
 extern const PROGMEM uint8_t filetypes[];
 
-/* The last opened file, LOAD"*" opens it again */
-typedef struct {
-  path_t      path;
-  cbmdirent_t dent;
-} previous_file_t;
-
-/* The last file of the addressed device, NULL if there is none */
-previous_file_t *previous_file(void);
-void set_previous_file(path_t *path, cbmdirent_t *dent);
-void clear_previous_file(void);
-
-/* Forget the last files that are on a partition, 0xff for all */
-void clear_previous_files(uint8_t part);
+/* saved dirent of the last opened file */
+extern cbmdirent_t previous_file_dirent;
 
 /* Refill-callback for large buffers, only used for comparision */
 uint8_t directbuffer_refill(buffer_t *buf);
