@@ -2178,6 +2178,26 @@ static void to_multi(void) {
   md_layout_changed = 1;
 }
 
+/* Back to the single drive after to_multi. A container entered with CD */
+/* stays entered, md_reset would drop the bounds of its partition.       */
+static void undo_multi(void) {
+#ifdef CONFIG_MD_CONTAINERS
+  uint8_t  owner[MD_MAX_SLOTS], i;
+  uint16_t mask = md_ctr_mask;
+
+  memcpy(owner, md_slot_owner, sizeof(owner));
+#endif
+  md_reset();
+#ifdef CONFIG_MD_CONTAINERS
+  for (i = 0; i < md_volumes && i < MD_MAX_SLOTS; i++) {
+    md_slot_owner[i] = owner[i];
+    md_ctr_mask     |= mask & (1U << i);
+  }
+#endif
+  max_part = md_volumes;
+  place_eefs();
+}
+
 #ifdef CONFIG_MD_LP
 /**
  * xv_add_lp - XV+: add an LP device
@@ -2225,12 +2245,8 @@ static void xv_add_lp(uint8_t *spec, uint8_t addr) {
  nochannel:
   set_error(ERROR_NO_CHANNEL);
  undo:
-  if (was_single) {
-    /* back to the single drive, nothing else was changed */
-    md_reset();
-    max_part = md_volumes;
-    place_eefs();
-  }
+  if (was_single)
+    undo_multi();
 }
 #endif
 
@@ -2336,12 +2352,8 @@ static void xv_add(uint8_t *line) {
  nochannel:
   set_error(ERROR_NO_CHANNEL);
  undo:
-  if (was_single) {
-    /* back to the single drive, nothing else was changed */
-    md_reset();
-    max_part = md_volumes;
-    place_eefs();
-  }
+  if (was_single)
+    undo_multi();
   return;
 
  syntax:
