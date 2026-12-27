@@ -137,6 +137,10 @@ typedef struct buffer_s {
       uint8_t sector;
     } d64cvt;              /* D64 file read as a CVT stream */
     struct {
+      d64fh_t fh;          /* as for any D64 file, d64_write uses it */
+      dir_t   dir;         /* where the close looks for the GEOS name */
+    } d64cvtw;             /* D64 file written as a CVT stream */
+    struct {
       d64fh_t fh;          /* as for any D64 file, d64_read uses it */
       uint8_t track;       /* RECORD block of the VLIR file */
       uint8_t sector;
