@@ -1325,7 +1325,7 @@ static void parse_duplicate(void) {
 
   clean_cmdbuffer();
   dst = parse_partition(&str);
-  if (*str++ != '=') {
+  if (*str++ != '=' || !isdigit(*str)) {
     set_error(ERROR_SYNTAX_UNKNOWN);
     return;
   }
