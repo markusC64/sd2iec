@@ -1152,7 +1152,9 @@ Rules:
 - Names are written as the computer shows them: the line is converted
   from ASCII to PETSCII and resolved like a CD command typed on the
   computer, in the current extension mode (see XE). So a long file name
-  is given as such, never as an 8.3 short name.
+  is given as such, never as an 8.3 short name. Capital and small letters
+  are the same, except in mode XE5: there a name shown in unshifted
+  letters must be written in small letters.
 - Every line that does not match this pattern is a comment, usually
   starting with '#'. A comment after a path is not possible, it would
   become part of the path. Lines longer than the command buffer
