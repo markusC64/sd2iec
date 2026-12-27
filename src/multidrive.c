@@ -1187,6 +1187,10 @@ static uint8_t ctr_chdir(path_t *path, cbmdirent_t *dent) {
   uint8_t   dnp[] = ".DNP";     // as in scan_table
 
   if (dent == NULL || dent->name[0] == 0) {
+    /* the container is the root of this drive, there is no way out */
+    if (md_root_locked(part))
+      return 0;
+
     /* left arrow: back to the FAT directory, "//": to its root */
     free_multiple_buffers(FMB_DEV_USER_CLEAN);
     md_ctr_mask &= ~(1U << part);
