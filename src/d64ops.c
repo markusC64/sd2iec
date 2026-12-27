@@ -3501,14 +3501,14 @@ static uint8_t d64_chdir(path_t *path, cbmdirent_t *dirname) {
       return 1;
 
     if (parent[0] == 0) {
-      /* Already at the root directory, unmount unless a */
-      /* multi-drive slot is confined to this image       */
-      if (md_root_locked(path->part))
-        return 0;
 #ifdef CONFIG_MD_CONTAINERS
       if (md_ctr_virtual(path->part))
         return md_ctr_leave(path->part);
 #endif
+      /* Already at the root directory, unmount unless a */
+      /* multi-drive slot is confined to this image       */
+      if (md_root_locked(path->part))
+        return 0;
       return image_unmount(path->part);
     }
 

@@ -2442,15 +2442,15 @@ uint8_t image_unmount(uint8_t part) {
  */
 uint8_t image_chdir(path_t *path, cbmdirent_t *dent) {
   if (dent == NULL) {
-    /* Unmount request, not for the image a multi-drive slot is */
-    /* confined to: like going up in the root dir, a no-op       */
-    if (md_root_locked(path->part))
-      return 0;
 #ifdef CONFIG_MD_CONTAINERS
     /* a partition of a container entered with CD: back to its list */
     if (md_ctr_virtual(path->part))
       return md_ctr_leave(path->part);
 #endif
+    /* Unmount request, not for the image a multi-drive slot is */
+    /* confined to: like going up in the root dir, a no-op       */
+    if (md_root_locked(path->part))
+      return 0;
     return image_unmount(path->part);
   }
   return 1;
