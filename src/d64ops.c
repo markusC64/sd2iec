@@ -4905,6 +4905,10 @@ static uint8_t cvt_from_geos(uint8_t part, struct d64dh *dh, cbmdirent_t *dent, 
 }
 #endif
 
+uint8_t d64_is_cvt_channel(buffer_t *buf) {
+  return buf->seek == d64_cvt_seek;
+}
+
 /**
  * d64_cvt_write_cleanup - cleanup-callback of a file written with ,V
  * @buf: buffer of the file

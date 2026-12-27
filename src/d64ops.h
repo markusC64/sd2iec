@@ -80,6 +80,11 @@ void    d64_unmount(uint8_t part);
 uint8_t d64_duplicate(uint8_t dst, uint8_t src);
 #endif
 
+#ifdef CONFIG_CVT
+/* Non-zero if P selects a VLIR record on this channel */
+uint8_t d64_is_cvt_channel(buffer_t *buf);
+#endif
+
 /* commit BAM buffer and errorcache contents to storage medium */
 uint8_t d64_commit(void);
 

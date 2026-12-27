@@ -2348,11 +2348,16 @@ static void parse_validate(void) {
 static void parse_position(void) {
   buffer_t *buf;
 
-  /* The parameters are binary. The CR at the end is no parameter (the     */
-  /* command is sent with CR, as on CMD drives), so missing parameters are */
-  /* 0 after the cleanup. Unless the command would have no record/offset  */
-  /* without it: then it was a parameter ("P" ch 13 sent with ;).        */
-  if (command_length < 3)
+  /* The parameters are binary. A 13 at the end is a parameter or the CR */
+  /* of the command. It is taken as CR only if P selects a VLIR record   */
+  /* (channel 15 or a ,V channel) and the record number is there without */
+  /* it, so missing parameters are 0 after the cleanup.                  */
+#ifdef CONFIG_CVT
+  buf = find_buffer(command_buffer[1] & 0x0f);
+  if (command_length < 3 ||
+      ((command_buffer[1] & 0x0f) != 15 &&
+       !(buf && (fat_is_cvt_channel(buf) || d64_is_cvt_channel(buf)))))
+#endif
     command_length = original_length;
   clean_cmdbuffer();
 
