@@ -1362,18 +1362,8 @@ void file_open(uint8_t secondary) {
           return;
         }
 
-        /* Copy dent because file_delete may change it */
+        /* The old file, dent becomes the new one */
         cbmdirent_t dentcopy = dent;
-
-        /* Rewrite existing file: Delete the old one */
-
-        res2 = file_delete(&path, &dentcopy);
-        if (res2 == 255)
-          return;
-        if (res2 == 0) {
-           set_error(ERROR_WRITE_PROTECT);
-           return;
-        }
 
 #ifdef CONFIG_M2I
         /* Force fatops to create a new name based on the (long) CBM- */
@@ -1385,6 +1375,19 @@ void file_open(uint8_t secondary) {
         {
            memset(&dent, 0, sizeof(dent));
            ustrncpy(dent.name, fname, CBM_NAME_LENGTH);
+        }
+
+        /* Delete the old file, but only if the new one can be created */
+        if (partition[path.part].fop == &fatops &&
+            fat_name_taken(&path, &dentcopy, dent.name, filetype))
+          res2 = 255;
+        else
+          res2 = file_delete(&path, &dentcopy);
+        if (res2 == 255)
+          return;
+        if (res2 == 0) {
+           set_error(ERROR_WRITE_PROTECT);
+           return;
         }
       } else {
         /* Write existing file without replacement: Raise error */
