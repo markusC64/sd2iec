@@ -1248,6 +1248,21 @@ void fat_open_read(path_t *path, cbmdirent_t *dent, buffer_t *buf, uint8_t flags
 }
 
 /**
+ * next_x00ext - count up the number in the extension of an x00 file
+ * @x00ext: pointer to the last digit
+ *
+ * Returns 1 after 99.
+ */
+static uint8_t next_x00ext(uint8_t *x00ext) {
+  if (++x00ext[0] > '9') {
+    x00ext[0] = '0';
+    if (++x00ext[-1] > '9')
+      return 1;
+  }
+  return 0;
+}
+
+/**
  * create_file - creates a file
  * @path     : path of the file
  * @dent     : name of the file
@@ -1283,13 +1298,8 @@ FRESULT create_file(path_t *path, cbmdirent_t *dent, uint8_t type, buffer_t *buf
                name, FA_WRITE | FA_CREATE_NEW | (recordlen ? FA_READ : 0));
   while (x00ext != NULL && res == FR_EXIST) {
     /* File exists, increment extension */
-    *x00ext += 1;
-    if (*x00ext == '9'+1) {
-      *x00ext = '0';
-      *(x00ext-1) += 1;
-      if (*(x00ext-1) == '9'+1)
-        break;
-    }
+    if (next_x00ext(x00ext))
+      break;
 
     res = f_open(part_fatfs(path->part), &buf->pvt.fat.fh,
                  name, FA_WRITE | FA_CREATE_NEW | (recordlen ? FA_READ : 0));
@@ -1982,6 +1992,34 @@ uint8_t fat_delete(path_t *path, cbmdirent_t *dent) {
 }
 
 /**
+ * scratch_name_taken - look for a file with the name in ops_scratch
+ * @path  : path of the file
+ * @old   : name of a file that may have the name, or NULL
+ * @x00ext: end of the extension in ops_scratch to count up, or NULL
+ *
+ * Returns 0 if the name is free. Sets an error and returns 1 if not.
+ */
+static uint8_t scratch_name_taken(path_t *path, uint8_t *old, uint8_t *x00ext) {
+  FILINFO finfo;
+  FRESULT res;
+
+  finfo.lfn = NULL;
+  do {
+    res = f_stat(part_fatfs(path->part), ops_scratch, &finfo);
+    if (res == FR_NO_FILE)
+      return 0;
+    if (res == FR_OK) {
+      if (old != NULL && !ustrcmp(finfo.fname, old))
+        return 0;
+      res = FR_EXIST;
+    }
+  } while (res == FR_EXIST && x00ext != NULL && !next_x00ext(x00ext));
+
+  parse_error(res, 0);
+  return 1;
+}
+
+/**
  * fat_chdir - change directory in FAT and/or mount image
  * @path: path object for the location of dirname
  * @dent: Name of the directory/image to be changed into,
@@ -2461,13 +2499,8 @@ void fat_rename(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
     res = f_stat(part_fatfs(path->part), ops_scratch, &finfo);
     while (x00ext != NULL && res == FR_OK) {
       /* File exists, increment extension */
-      *x00ext += 1;
-      if (*x00ext == '9'+1) {
-        *x00ext = '0';
-        *(x00ext-1) += 1;
-        if (*(x00ext-1) == '9'+1)
-          break;
-      }
+      if (next_x00ext(x00ext))
+        break;
 
       res = f_stat(part_fatfs(path->part), ops_scratch, &finfo);
     }
@@ -3047,7 +3080,6 @@ static void fat_set_headername(path_t *path, uint8_t *newname, uint8_t *newid)
 static void fat_change_type(path_t *path, cbmdirent_t *dent, uint8_t newtype) {
   uint8_t *x00ext;
   FRESULT  res;
-  FILINFO  finfo;
 
   if (fat_in_use(path, dent))
     return;
@@ -3099,25 +3131,19 @@ static void fat_change_type(path_t *path, cbmdirent_t *dent, uint8_t newtype) {
 
   if (dent->opstype == OPSTYPE_FAT_X00)
   {
-    x00ext = build_name(ops_scratch, newtype, 2) - 1;
+    x00ext = build_name(ops_scratch, newtype, 2);
+    if (x00ext == NULL) {
+      /* a disk image can't have a header */
+      set_error(ERROR_FILE_TYPE_MISMATCH);
+      return;
+    }
 
     /* Find a free sequence number */
-    res = f_stat(part_fatfs(path->part), ops_scratch, &finfo);
-    while (res == FR_OK) {
-      *x00ext += 1;
-      if (*x00ext == '9'+1) {
-        *x00ext = '0';
-        *(x00ext-1) += 1;
-        if (*(x00ext-1) == '9'+1) {
-          set_error(ERROR_FILE_EXISTS);
-          return;
-        }
-      }
-      res = f_stat(part_fatfs(path->part), ops_scratch, &finfo);
-    }
+    if (scratch_name_taken(path, NULL, x00ext))
+      return;
   }
   else
-     x00ext = build_name(ops_scratch, newtype, 1);
+     build_name(ops_scratch, newtype, 1);
 
   set_dirty_led(1);
   res = f_rename(part_fatfs(path->part), dent->pvt.fat.realname, ops_scratch);
@@ -3164,7 +3190,6 @@ static void fat_convert(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
   uint8_t needs_copy;
   uint8_t *target;
   FRESULT res;
-  FILINFO finfo;
   uint8_t *x00ext = NULL;
 
   if (fat_in_use(path, dent))
@@ -3225,23 +3250,8 @@ static void fat_convert(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
 
     part_fatfs(path->part)->curr_dir = path->dir.fat;
     if (x00ext) {
-      res = f_stat(part_fatfs(path->part), ops_scratch, &finfo);
-      while (res == FR_OK) {
-        *x00ext += 1;
-        if (*x00ext == '9'+1) {
-          *x00ext = '0';
-          *(x00ext-1) += 1;
-          if (*(x00ext-1) == '9'+1) {
-            set_error(ERROR_FILE_EXISTS);
-            return;
-          }
-        }
-        res = f_stat(part_fatfs(path->part), ops_scratch, &finfo);
-      }
-      if (res != FR_NO_FILE) {
-        parse_error(res, 0);
+      if (scratch_name_taken(path, NULL, x00ext))
         return;
-      }
     } else {
       /* Converting an x00 file to a plain FAT file. */
       ustrcpy(ops_scratch, target);
