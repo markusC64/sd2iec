@@ -519,7 +519,7 @@ Supported commands:
   - XEnum    Sets the "file extension mode". This setting controls if
              files on FAT are written with an x00 header and extension or not.
              Possible values for num are:
-               0: Never write x00 format files.
+               0: No x00 format files, except for names FAT can't store
                1: Write x00 format files for SEQ/USR/REL, but not for PRG
                2: Always write x00 format files.
                3: Use SEQ/USR/REL file extensions, no x00 header
@@ -527,8 +527,15 @@ Supported commands:
                5: Same as 4, but additionally encode characters that
                   cannot be stored in a FAT file name
              If you set mode 3, 4 or 5, extension hiding is automatically
-             enabled. This setting can be saved in the EEPROM using XW,
-             the default value is 1.
+             enabled and stays on in the other modes until XE-. This
+             setting can be saved in the EEPROM using XW, the default
+             value is 1. It applies to new files, files on the card keep
+             their names.
+
+             In modes 0 to 4 a name with other characters than letters,
+             digits, space and !#$%&'()-., with a '.' or a space at the
+             end or a DOS device name is always stored as an x00 file.
+             A disk image never gets a header, such a name returns 33.
 
              In mode 5 file names are stored on FAT using an escape
              scheme, so (almost) any PETSCII name can be used: PETSCII
