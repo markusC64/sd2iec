@@ -3127,8 +3127,13 @@ static void fat_convert(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
       goto copy_error;
     }
 
+    /* A locked file can't be deleted, the new file gets its attributes */
+    f_chmod(fs, dent->pvt.fat.realname, 0, AM_RDO);
     res = f_unlink(fs, dent->pvt.fat.realname);
     if (res != FR_OK) goto copy_error;
+    f_chmod(fs, ops_scratch,
+            (dent->typeflags & FLAG_RO ? AM_RDO : 0) | (dent->typeflags & FLAG_HIDDEN ? AM_HID : 0),
+            AM_RDO | AM_HID);
     update_leds();
     set_error(ERROR_OK);
     goto copy_done;
