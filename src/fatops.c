@@ -3059,6 +3059,11 @@ static void fat_convert(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
     FIL destination;
     UINT read_count, write_count;
     uint8_t copy_buffer[128];
+    uint8_t headersize = P00_HEADER_SIZE;
+
+    /* The header ends with the record length, a plain REL file starts with it */
+    if ((dent->typeflags & TYPE_MASK) == TYPE_REL)
+      headersize--;
 
     fs->curr_dir = path->dir.fat;
     if (x00ext) {
@@ -3092,13 +3097,13 @@ static void fat_convert(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
       memset(copy_buffer, 0, P00_HEADER_SIZE);
       ustrcpy_P(copy_buffer, p00marker);
       ustrcpy(copy_buffer + P00_CBMNAME_OFFSET, newname);
-      res = f_write(&destination, copy_buffer, P00_HEADER_SIZE, &write_count);
-      if (res == FR_OK && write_count != P00_HEADER_SIZE) res = FR_RW_ERROR;
+      res = f_write(&destination, copy_buffer, headersize, &write_count);
+      if (res == FR_OK && write_count != headersize) res = FR_RW_ERROR;
     } else {
       if (partition[path->part].imagehandle.fsize < P00_HEADER_SIZE)
         res = FR_RW_ERROR;
       else
-        res = f_lseek(&partition[path->part].imagehandle, P00_HEADER_SIZE);
+        res = f_lseek(&partition[path->part].imagehandle, headersize);
     }
 
     while (res == FR_OK) {
