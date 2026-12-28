@@ -1550,31 +1550,33 @@ int8_t fat_readdir(dh_t *dh, cbmdirent_t *dent) {
 #ifdef CONFIG_CVT
     cvt_candidate = (ext == EXT_IS_CVT);
 #endif
-    if (ext == EXT_IS_X00) {
+    if (ext == EXT_IS_X00 && finfo.fsize >= P00_HEADER_SIZE) {
       /* [PSRU]00 file - try to read the internal name */
       uint8_t *name = p00cache_lookup(dh->part, finfo.clust);
-      typechar = *ptr;
+      uint8_t x00type = *ptr;
 
+      typechar = 'P';     /* without a header it is a normal file */
       if (name != NULL) {
         /* lookup successful */
         memcpy(dent->name, name, CBM_NAME_LENGTH);
       } else {
-        /* read name from file */
+        /* read name from file, ops_scratch still holds the long file name */
         UINT bytesread;
+        uint8_t header[P00_HEADER_SIZE];
 
         res = l_opencluster(part_fatfs(dh->part), &partition[dh->part].imagehandle, finfo.clust);
         if (res != FR_OK)
           goto notp00;
 
-        res = f_read(&partition[dh->part].imagehandle, ops_scratch, P00_HEADER_SIZE, &bytesread);
+        res = f_read(&partition[dh->part].imagehandle, header, P00_HEADER_SIZE, &bytesread);
         if (res != FR_OK)
           goto notp00;
 
-        if (memcmp_P(ops_scratch, p00marker, P00MARKER_LENGTH))
+        if (memcmp_P(header, p00marker, P00MARKER_LENGTH))
           goto notp00;
 
         /* Copy the internal name - dent->name is still zeroed */
-        ustrcpy(dent->name, ops_scratch + P00_CBMNAME_OFFSET);
+        ustrcpy(dent->name, header + P00_CBMNAME_OFFSET);
 
         /* Some programs pad the name with 0xa0 instead of 0 */
         ptr = dent->name;
@@ -1587,6 +1589,7 @@ int8_t fat_readdir(dh_t *dh, cbmdirent_t *dent) {
       }
       finfo.fsize -= P00_HEADER_SIZE;
       dent->opstype = OPSTYPE_FAT_X00;
+      typechar = x00type;
 
     } else if (ext == EXT_IS_TYPE && ((globalflags & EXTENSION_HIDING) || braced)) {
       /* Type extension */
