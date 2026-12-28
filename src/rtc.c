@@ -125,7 +125,8 @@ void read_rtc(struct tm *time) {
 
   case RTC_NONE:
   default:
-    return;
+    memcpy_P(time, &rtc_default_date, sizeof(struct tm));
+    break;
   }
 }
 
