@@ -2319,7 +2319,9 @@ void fat_rename(path_t *path, cbmdirent_t *dent, uint8_t *newname) {
     if (x00ext != NULL)
        res = f_rename(fs, dent->pvt.fat.realname, ops_scratch);
   } else {
-    switch (check_extension(dent->pvt.fat.realname, &ext)) {
+    /* A directory is no file with a type extension */
+    switch ((dent->typeflags & TYPE_MASK) == TYPE_DIR ? EXT_UNKNOWN :
+            check_extension(dent->pvt.fat.realname, &ext)) {
     case EXT_IS_TYPE:
       /* Keep type extension */
       ustrcpy(ops_scratch, newname);
