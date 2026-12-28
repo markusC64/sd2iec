@@ -1522,8 +1522,8 @@ static int browse_key_cmp(const browse_entry_t *a, const browse_entry_t *b) {
 
 /* Fill namebuf (>= CBM_NAME_LENGTH+1 bytes, PRE-ZEROED by the caller) with the
    internal CBM name of a [PSRU]00 file. Returns true on a valid C64File header,
-   false on any open/read/marker failure. Uses ops_scratch as the header read sink,
-   so the caller must NOT rely on ops_scratch (e.g. an LFN) surviving this call.
+   false on any open/read/marker failure or a file shorter than the header. The
+   header is read into a buffer of its own, ops_scratch (e.g. an LFN) survives.
    Shared with fat_readdir so the browser and the C64 listing agree. */
 static bool fat_lookup_p00_name(uint8_t part, uint32_t cluster, uint8_t *namebuf) {
   uint8_t *cached = p00cache_lookup(part, cluster);
@@ -1532,13 +1532,15 @@ static bool fat_lookup_p00_name(uint8_t part, uint32_t cluster, uint8_t *namebuf
     return true;
   }
   UINT bytesread;
+  uint8_t header[P00_HEADER_SIZE];
   if (l_opencluster(part_fatfs(part), &partition[part].imagehandle, cluster) != FR_OK)
     return false;
-  if (f_read(&partition[part].imagehandle, ops_scratch, P00_HEADER_SIZE, &bytesread) != FR_OK)
+  if (f_read(&partition[part].imagehandle, header, P00_HEADER_SIZE, &bytesread) != FR_OK ||
+      bytesread != P00_HEADER_SIZE)
     return false;
-  if (memcmp_P(ops_scratch, p00marker, P00MARKER_LENGTH))
+  if (memcmp_P(header, p00marker, P00MARKER_LENGTH))
     return false;
-  ustrcpy(namebuf, ops_scratch + P00_CBMNAME_OFFSET);
+  ustrcpy(namebuf, header + P00_CBMNAME_OFFSET);
   for (uint8_t i = 0; i < 16; i++)               /* some programs pad with 0xa0, not 0 */
     if (namebuf[i] == 0xa0) namebuf[i] = 0;
   p00cache_add(part, cluster, namebuf);
@@ -1554,8 +1556,7 @@ static void browse_fat_build(uint8_t part, const FILINFO *info, browse_entry_t *
   e->offset  = 0;
   uint32_t fsize = info->fsize;
 
-  /* Classify from fname - a field that survives the P00 read below, which
-     overwrites ops_scratch (== info->lfn while browsing). */
+  /* Classify from fname */
   uint8_t *ext;
   exttype_t et = (info->fattrib & AM_DIR) ? EXT_UNKNOWN
                                           : check_extension((uint8_t *)info->fname, &ext);
@@ -1563,18 +1564,14 @@ static void browse_fat_build(uint8_t part, const FILINFO *info, browse_entry_t *
   bool x00 = false;
   if (et == EXT_IS_X00) {
     memset(p00name, 0, sizeof(p00name));
-    x00 = fat_lookup_p00_name(part, info->clust, p00name);   /* NB: clobbers info->lfn */
+    x00 = fat_lookup_p00_name(part, info->clust, p00name);
   }
 
   if (x00) {                                    /* [PSRU]00: show the internal CBM name */
     ustrncpy(e->name, p00name, BROWSE_NAME_MAX);
     e->name[BROWSE_NAME_MAX] = 0;
     fsize -= P00_HEADER_SIZE;
-  } else if (et == EXT_IS_X00) {                /* malformed .P00: lfn is gone -> use 8.3 */
-    ustrncpy(e->name, info->fname, BROWSE_NAME_MAX);
-    e->name[BROWSE_NAME_MAX] = 0;
-    asc2pet(e->name);
-  } else {                                      /* normal name (lfn still intact) */
+  } else {                                      /* normal name, also a .P00 without header */
     uint8_t *src = info->lfn[0] ? (uint8_t *)info->lfn : (uint8_t *)info->fname;
     /* XE5 (mode 5): decode canonically like the C64/1541U (FAT case not authoritative);
        other modes: show the LFN as stored (case-preserving). */
@@ -1798,9 +1795,10 @@ int8_t fat_readdir(dh_t *dh, cbmdirent_t *dent) {
     if (ext == EXT_IS_X00) {
       /* [PSRU]00 file: display the internal CBM name from the file's header
          (dent->name was zeroed above). On any failure fall through and show it
-         under its FAT name with this type. */
-      typechar = *ptr;
+         under its FAT name as a normal file. */
+      typechar = 'P';
       if (fat_lookup_p00_name(dh->part, finfo.clust, dent->name)) {
+        typechar = *ptr;
         finfo.fsize -= P00_HEADER_SIZE;
         dent->opstype = OPSTYPE_FAT_X00;
       }
