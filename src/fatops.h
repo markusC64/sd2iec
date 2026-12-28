@@ -35,6 +35,7 @@
 void     fatops_init(uint8_t preserve_dir);
 void     parse_error(FRESULT res, uint8_t readflag);
 uint8_t  fat_delete(path_t *path, cbmdirent_t *dent);
+uint8_t  fat_name_taken(path_t *path, cbmdirent_t *old, uint8_t *name, uint8_t type);
 uint8_t  fat_chdir(path_t *path, cbmdirent_t *dent);
 void     fat_mkdir(path_t *path, uint8_t *dirname);
 void     fat_open_read(path_t *path, cbmdirent_t *filename, buffer_t *buf, uint8_t flags);
