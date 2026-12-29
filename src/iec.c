@@ -334,6 +334,10 @@ static uint8_t iec_listen_handler(const uint8_t cmd) {
 
 #ifdef CONFIG_MD_LP
   if (lp) {
+    /* the KERNAL releases ATN between CLOSE and UNLISTEN */
+    if ((cmd & 0xf0) == 0xe0)
+      return 0;
+
     /* an LP device takes everything: the secondary address it came */
     /* with, an OPEN or none at all (LISTEN directly followed by data) */
     if ((cmd & 0xe0) == 0x20)
