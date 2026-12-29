@@ -594,8 +594,10 @@ static uint8_t lp_mount(uint8_t *spec, uint8_t slot, uint8_t start, uint8_t dev)
     set_error(ERROR_SYNTAX_UNKNOWN);
     return 0;
   }
-  if (start == MD_NO_SLOT)
+  if (start == MD_NO_SLOT) {
+    strlwr((char *)name);       // LOG and log are the same, unshifted letters
     asc2pet(name);
+  }
 
   if (!mount_slot(spec, slot, start))
     return 0;
