@@ -2958,9 +2958,20 @@ void fat_format_image(path_t *path, uint8_t *name, uint8_t *id) {
     return;
   }
 
-  if (id != NULL && (imagetype & D64_TYPE_MASK )== IMG_IS_DNP && ustrlen(id) != 3) {
-    set_error(ERROR_SYNTAX_UNKNOWN);
-    return;
+  if (id != NULL && (imagetype & D64_TYPE_MASK) == IMG_IS_DNP) {
+    /* three digits, 1 to 255 tracks */
+    uint16_t tracks = 0;
+    uint8_t i;
+
+    for (i = 0; i < 3; i++) {
+      if (id[i] < '0' || id[i] > '9')
+        break;
+      tracks = 10 * tracks + id[i] - '0';
+    }
+    if (i != 3 || id[3] != 0 || tracks == 0 || tracks > 255) {
+      set_error(ERROR_SYNTAX_UNKNOWN);
+      return;
+    }
   }
 
   part_fatfs(path->part)->curr_dir = path->dir.fat;
