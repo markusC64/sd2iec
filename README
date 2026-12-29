@@ -2026,7 +2026,12 @@ Other important notes:
 - When you hold down the disk change (forward) button during power
   on the software will use default values instead of those stored
   in the EEPROM.
-- File overwrite (@foo) is implemented by deleting the file first.
+- File overwrite (@foo) is implemented by deleting the file first,
+  like many fast loaders do it to avoid the save-with-replace bug of the
+  1541. So a full disk is no problem as long as the new version fits,
+  but a write error loses both versions. The old file is
+  kept if the new one can't be created at all (e.g. 63 when FOO.PRG
+  exists in XE4/XE5).
 - File sizes in the directory are in blocks (of 254 bytes), but
   the blocks free message actually reports free clusters. It is
   a compromise of compatibility, accuracy and code size.
