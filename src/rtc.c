@@ -24,6 +24,7 @@
 */
 
 #include <inttypes.h>
+#include <string.h>
 #include "config.h"
 #include "ds1307-3231.h"
 #include "pcf8583.h"
