@@ -298,9 +298,9 @@ static uint8_t iec_putc(uint8_t data, const uint8_t with_eoi) {
     delay_us(14);     // Settle time, approximate
   }
 
-  do {
+  /* DATA first: the computer can set ATN right after it took the byte */
+  while (iec_debounced() & IEC_BIT_DATA)
     if (iec_check_atn()) return -1;
-  } while (iec_debounced() & IEC_BIT_DATA);
 
   /* More stuff that's not in the original rom:
    *   Wait for 250us or until DATA is high or ATN is low.
